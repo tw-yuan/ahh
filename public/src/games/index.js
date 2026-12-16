@@ -23,6 +23,10 @@ export const ids = [
   'keycaps',
   'poke-board',
   'fuse-beads',
+  'glass-fruit',
+  'hydraulic-press',
+  'paper-shred',
+  'frozen-jelly',
   'scratch-card',
   'sheep-shear',
   'lint-shave',
@@ -39,4 +43,7 @@ export const ids = [
   'rain-window',
   'pour-glass',
   'page-flip',
+  'crumple-paper',
+  'choco-snap',
+  'snow-press',
 ];
