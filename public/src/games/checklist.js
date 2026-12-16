@@ -1,6 +1,6 @@
-import { onPointer, rand } from '../kit.js';
+import { onPointer, rand, reducedMotion } from '../kit.js';
 
-// 待辦打勾：點一列（或往右滑）把它勾掉，全部勾完清單收乾淨。
+// 待辦打勾：點一列（或往右滑）把它勾掉；上下亂滑會一路勾過去。全部勾完清單收乾淨。
 
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.6l3.7 3.7 7.3-8.1"/></svg>';
 const SWIPE = 56; // 往右滑多少 px 算勾選
@@ -32,8 +32,10 @@ export default {
     let count = 0;
     let finished = false;
     let removeHint = null;
+    let touched = false;
 
     const clearHint = () => {
+      touched = true;
       removeHint?.();
       removeHint = null;
     };
@@ -84,6 +86,13 @@ export default {
       list.append(li);
 
       const row = { b, checked: false };
+      // 再點一次已勾的列：輕輕彈一下回應
+      const nudge = () => {
+        if (finished) return;
+        if (!reducedMotion) box.animate([{ scale: 1 }, { scale: 0.84 }, { scale: 1.08 }, { scale: 1 }], { duration: 300, easing: 'ease-out' });
+        api.sfx.click({ pitch: 1.3, gain: 0.25 });
+        api.haptic(4);
+      };
       const check = () => {
         if (row.checked || finished) return;
         row.checked = true;
@@ -99,27 +108,35 @@ export default {
         if (count === n) finish();
       };
 
-      // 往右滑：整列跟著手指走一點，超過門檻就勾
+      // 往右滑：整列跟著手指走一點，超過門檻就勾。上下滑：經過的列一路勾掉
       let start = null;
+      let paint = false;
       let skipClick = false;
       const setDx = (dx) => b.style.setProperty('--dx', `${dx}px`);
       offs.push(onPointer(b, {
         down(p) {
           clearHint();
-          start = row.checked ? null : p;
+          start = p;
+          paint = false;
           skipClick = false;
         },
-        move(p, held) {
+        move(p, held, e) {
           if (!held || !start) return;
           const dx = p.x - start.x;
           const dy = p.y - start.y;
-          if (Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx)) {
+          if (!paint && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx)) {
+            paint = true;
             skipClick = true;
-            start = null;
             b.classList.remove('dragging');
             setDx(0);
+            check();
+          }
+          if (paint) {
+            const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('.cl-row');
+            rows.find((r) => r.b === hit)?.check();
             return;
           }
+          if (row.checked) return;
           if (dx > 6) {
             b.classList.add('dragging');
             setDx(Math.min(dx, SWIPE) * 0.6);
@@ -133,6 +150,7 @@ export default {
         },
         up() {
           start = null;
+          paint = false;
           b.classList.remove('dragging');
           setDx(0);
         },
@@ -142,8 +160,10 @@ export default {
           skipClick = false;
           return;
         }
-        check();
+        if (row.checked) nudge();
+        else check();
       });
+      row.check = check;
       return row;
     });
 
@@ -159,19 +179,25 @@ export default {
     };
     list.addEventListener('keydown', onKey);
 
+    // 還沒動手前，版面改變（轉向）時提示跟著第一列的新位置
+    const showHint = () => {
+      if (touched || finished) return;
+      removeHint?.();
+      const s = stage.getBoundingClientRect();
+      const r = rows[0].b.querySelector('.cl-box').getBoundingClientRect();
+      removeHint = api.hint({ x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top });
+    };
+    const ro = new ResizeObserver(() => requestAnimationFrame(showHint));
     link.addEventListener('load', () => {
       root.classList.add('ready');
-      requestAnimationFrame(() => {
-        if (finished || count) return;
-        const s = stage.getBoundingClientRect();
-        const r = rows[0].b.querySelector('.cl-box').getBoundingClientRect();
-        removeHint = api.hint({ x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top });
-      });
+      ro.observe(root);
+      ro.observe(card); // 卡片寬度有過場動畫，動完再定位一次
     });
     stage.append(link, root);
 
     return () => {
       timers.forEach(clearTimeout);
+      ro.disconnect();
       offs.forEach((off) => off());
       list.removeEventListener('keydown', onKey);
       clearHint();

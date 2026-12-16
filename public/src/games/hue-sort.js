@@ -160,6 +160,9 @@ export default {
     };
 
     let first = true;
+    let removeHint = null;
+    let touched = false;
+    const hintFrom = to[Math.floor(Math.random() * k)];
     const layout = () => {
       const aw = v.w - 32;
       const ah = v.h - TOP - BOTTOM;
@@ -179,6 +182,13 @@ export default {
         slots.forEach((id, i) => ([cells[id].x, cells[id].y] = center(i)));
         first = false;
       }
+      // 還沒動手前，轉向後提示跟著新位置
+      if (!touched) {
+        removeHint?.();
+        const [x, y] = center(hintFrom);
+        const [toX, toY] = center(slots[hintFrom]);
+        removeHint = api.hint({ x, y, toX, toY });
+      }
       dirty = true;
     };
     layout();
@@ -194,14 +204,6 @@ export default {
     let origin = [0, 0];
     const timers = [];
     const later = (f, ms) => timers.push(setTimeout(f, ms));
-
-    let removeHint = null;
-    {
-      const j = to[Math.floor(Math.random() * k)];
-      const [x, y] = center(j);
-      const [toX, toY] = center(slots[j]);
-      removeHint = api.hint({ x, y, toX, toY });
-    }
 
     const correctMixed = () => pick.filter((h) => slots[h] === h).length;
 
@@ -237,13 +239,23 @@ export default {
     };
 
     const movableAt = (i) => i >= 0 && !cells[slots[i]].fixed;
+    // 碰到固定的角：彈一下表示「我不動」
+    const boing = (i) => {
+      if (reducedMotion) cells[slots[i]].glow = 0.6;
+      else cells[slots[i]].sv -= 2.4;
+      api.sfx.tick({ pitch: 0.85, gain: 0.28 });
+      api.haptic(4);
+      dirty = true;
+    };
 
     const offPointer = onPointer(v.canvas, {
       down(p) {
         if (finished || press) return;
+        touched = true;
         removeHint?.();
         removeHint = null;
         const i = slotAt(p.x, p.y);
+        if (i >= 0 && !movableAt(i)) boing(i);
         if (!movableAt(i)) {
           if (selected >= 0) {
             selected = -1;
@@ -278,6 +290,7 @@ export default {
           dragged = null;
           hover = -1;
           if (j !== from && movableAt(j)) swap(from, j);
+          else if (j >= 0 && j !== from) boing(j);
         } else if (selected < 0) {
           selected = from;
           api.sfx.tick({ pitch: 1.7, gain: 0.16 });
