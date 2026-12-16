@@ -19,4 +19,12 @@ export const ids = [
   'hue-sort',
   'checklist',
   'shape-fit',
+  'pop-it',
+  'keycaps',
+  'poke-board',
+  'fuse-beads',
+  'unscrew',
+  'gacha',
+  'bead-bracelet',
+  'wind-chimes',
 ];
