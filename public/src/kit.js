@@ -23,6 +23,35 @@ export const ease = {
   inOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
   outBack: (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2,
 };
+// 可重現的亂數（mulberry32）：同一個 seed 每次產生同一串數字，轉向重畫時用得到。
+export function seeded(seed = 1) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 讀 env(safe-area-inset-*)，單位 px。
+let insetProbe = null;
+export function safeInsets() {
+  if (!insetProbe) {
+    insetProbe = document.createElement('div');
+    insetProbe.className = 'inset-probe';
+    document.body.append(insetProbe);
+  }
+  const s = getComputedStyle(insetProbe);
+  return {
+    top: parseFloat(s.paddingTop) || 0,
+    right: parseFloat(s.paddingRight) || 0,
+    bottom: parseFloat(s.paddingBottom) || 0,
+    left: parseFloat(s.paddingLeft) || 0,
+  };
+}
+
 export function shuffle(list) {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i--) {
@@ -154,6 +183,10 @@ function audio() {
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   return ac;
 }
+
+// 給需要自訂音色的遊戲：AudioContext 與主輸出（已接壓縮器、會跟著靜音）。
+export const audioContext = () => audio();
+export const audioOut = () => (audio(), master);
 
 export function unlockAudio() {
   const a = audio();

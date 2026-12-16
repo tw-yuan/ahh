@@ -1,12 +1,16 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, ease, reducedMotion } from '../kit.js';
 
-// 形狀配對：把積木拖進板子上相同形狀的洞，靠近就吸住、角度自動對齊，卡進去。
+// 形狀配對，但沒有錯的答案（It goes in the square hole）：
+// 放進自己的洞會剛好卡住；放進塞得下的洞就掉進下面的箱子；塞不下就硬擠進去。
 
 const TOP = 76;
 const BOTTOM = 28;
 const TAU = Math.PI * 2;
+const N = 180; // 輪廓取樣數：每 2 度一點，對稱角都落在取樣點上
+const COS = Float32Array.from({ length: N }, (_, k) => Math.cos((k / N) * TAU));
+const SIN = Float32Array.from({ length: N }, (_, k) => Math.sin((k / N) * TAU));
 
-/* ---------- 形狀（半徑約 1 的單位路徑） ---------- */
+/* ---------- 形狀（以原點為中心、半徑約 1 的單位路徑） ---------- */
 const ring = (n, r, start = -Math.PI / 2) =>
   Array.from({ length: n }, (_, i) => [r * Math.cos(start + (i * TAU) / n), r * Math.sin(start + (i * TAU) / n)]);
 const rounded = (pts, r) => {
@@ -31,7 +35,7 @@ const star = rounded(
   Array.from({ length: 10 }, (_, i) => {
     const r = i % 2 ? 0.47 : 1.04;
     const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    return [r * Math.cos(a), r * Math.sin(a) + 0.06];
+    return [r * Math.cos(a), r * Math.sin(a)];
   }),
   0.06,
 );
@@ -52,16 +56,17 @@ const plus = rounded(
   0.08,
 );
 
-// sym：轉幾度後形狀一樣（0 代表任何角度）
+// sym：轉幾度後形狀一樣（0 代表任何角度）；k：大小倍率。方形特別大，什麼都塞得進方形洞。
+const SQUARE = { path: rounded([[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]], 0.14), sym: 90, k: 1.35 };
 const SHAPES = [
-  { path: circle, sym: 0 },
-  { path: rounded([[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]], 0.14), sym: 90 },
-  { path: rounded(ring(3, 1.06).map(([x, y]) => [x, y + 0.12]), 0.12), sym: 120 },
-  { path: star, sym: 72 },
-  { path: rounded(ring(6, 0.96, 0), 0.1), sym: 60 },
-  { path: heart, sym: 360 },
-  { path: plus, sym: 90 },
+  { path: circle, sym: 0, k: 1.05 },
+  { path: rounded(ring(3, 1.06), 0.12), sym: 120, k: 1 },
+  { path: star, sym: 72, k: 1 },
+  { path: rounded(ring(6, 0.96, 0), 0.1), sym: 60, k: 1 },
+  { path: heart, sym: 360, k: 1 },
+  { path: plus, sym: 90, k: 1 },
 ];
+const HOLE = 1.1; // 洞比積木大一點
 
 const COLORS = ['#a8c3a0', '#e6b17e', '#d98f86', '#8fb4c9', '#b39ac4', '#dcc68a', '#93c1b4'];
 
@@ -71,11 +76,43 @@ const shade = (hex, k) => {
   return `rgb(${f(n >> 16)} ${f((n >> 8) & 255)} ${f(n & 255)})`;
 };
 
-// 最接近目前角度、且跟洞對齊的角度
-const aligned = (shape, rot) => {
-  if (!shape.sym) return rot;
+// 每個角度從中心到邊緣的距離（形狀都是以中心為準的星形區域，可以二分搜尋）
+let probe = null;
+const profile = (path) => {
+  probe ??= document.createElement('canvas').getContext('2d');
+  probe.setTransform(256, 0, 0, 256, 0, 0);
+  const out = new Float32Array(N);
+  for (let k = 0; k < N; k++) {
+    let lo = 0;
+    let hi = 1.5;
+    for (let i = 0; i < 14; i++) {
+      const m = (lo + hi) / 2;
+      if (probe.isPointInPath(path, COS[k] * m * 256, SIN[k] * m * 256)) lo = m;
+      else hi = m;
+    }
+    out[k] = lo;
+  }
+  return out;
+};
+
+// 積木 P 能不能穿過洞 H：試每個角度，找邊緣空隙最大的那個
+const fitInfo = (P, H) => {
+  let best = -Infinity;
+  let at = 0;
+  const kh = H.k * HOLE;
+  for (let s = 0; s < N; s++) {
+    let m = Infinity;
+    for (let k = 0; k < N && m > best; k++) m = Math.min(m, kh * H.prof[k] - P.k * P.prof[(k - s + N) % N]);
+    if (m > best) [best, at] = [m, s];
+  }
+  return { ok: best > 0.02, rot: (at / N) * TAU };
+};
+
+// 跟 rot 等價（依對稱性）且最接近 cur 的角度
+const nearest = (shape, rot, cur) => {
+  if (!shape.sym) return cur;
   const s = (shape.sym * Math.PI) / 180;
-  return Math.round(rot / s) * s;
+  return rot + Math.round((cur - rot) / s) * s;
 };
 
 export default {
@@ -87,11 +124,13 @@ export default {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
+    for (const s of [SQUARE, ...SHAPES]) s.prof ??= profile(s.path);
+
+    // 方形洞一定在；其他隨機挑
     const n = Math.random() < 0.5 ? 5 : 6;
     const colors = shuffle(COLORS);
-    const holes = shuffle(SHAPES)
-      .slice(0, n)
-      .map((shape) => ({ shape, x: 0, y: 0, filled: false, glow: 0 }));
+    const holes = shuffle([SQUARE, ...shuffle(SHAPES).slice(0, n - 1)])
+      .map((shape) => ({ shape, x: 0, y: 0, path: null, filled: false, glow: 0 }));
     const order = shuffle(holes.map((_, i) => i));
     const pieces = holes.map((hole, i) => {
       const rot = (Math.random() < 0.5 ? -1 : 1) * rand(0.3, 0.75);
@@ -100,6 +139,8 @@ export default {
         shape: hole.shape,
         color: colors[i],
         side: shade(colors[i], 0.62),
+        dark: shade(colors[i], 0.3),
+        fits: new Map(holes.filter((h) => h !== hole).map((h) => [h, fitInfo(hole.shape, h.shape)])),
         slot: order.indexOf(i),
         jx: rand(-0.07, 0.07),
         jy: rand(-0.07, 0.07),
@@ -115,23 +156,25 @@ export default {
         lift: 0,
         s: 1,
         sv: 0,
-        state: 'rest', // rest | drag | snap | placed
+        state: 'rest', // rest | drag | snap | placed | into | gone
         t: 0,
         from: null,
+        into: null,
       };
     });
 
     let c = 100; // 每格大小
-    let R = 34; // 積木半徑
-    let HR = 37; // 洞半徑
+    let R = 34; // 積木基準半徑
+    let HR = 37; // 洞基準半徑
     let depth = 6;
-    let board = { x: 0, y: 0, w: 0, h: 0, t: 6 };
+    let board = { x: 0, y: 0, w: 0, h: 0, t: 12, m: 28 };
     const boardImg = document.createElement('canvas');
     const shadeImg = document.createElement('canvas');
     let dirty = true;
-    let first = true;
+    let removeHint = null;
+    let touched = false;
+    const hinted = pieces[Math.floor(Math.random() * n)];
 
-    // 3 個一排，第二排 2 或 3 個置中
     const cellPos = (i, ox, oy) => {
       const row = i < 3 ? 0 : 1;
       const inRow = row ? n - 3 : 3;
@@ -139,19 +182,19 @@ export default {
       return [ox + c * ((3 - inRow) / 2 + col + 0.5), oy + c * (row + 0.5)];
     };
 
-    const shapePath = (o, shape, x, y, rot, r) => {
+    const place2 = (o, path, x, y, rot, size) => {
       o.translate(x, y);
       o.rotate(rot);
-      o.scale(r, r);
-      return shape.path;
+      o.scale(size, size);
+      return path;
     };
 
-    // 木板和洞畫在離屏畫布，尺寸改變時才重畫
+    // 木箱（頂板 + 正面）和洞畫在離屏畫布，尺寸改變時才重畫
     const buildBoard = () => {
-      const m = 28;
+      const { m, t } = board;
       const dpr = v.dpr;
       const W = board.w + m * 2;
-      const H = board.h + board.t + m * 2;
+      const H = board.h + t + m * 2;
       for (const cv of [boardImg, shadeImg]) {
         cv.width = Math.round(W * dpr);
         cv.height = Math.round(H * dpr);
@@ -159,17 +202,20 @@ export default {
       const o = boardImg.getContext('2d');
       o.setTransform(dpr, 0, 0, dpr, m * dpr, m * dpr);
       const rr = c * 0.16;
-      // 桌上的影子與板子側邊
+      // 箱子正面與桌上的影子
       o.save();
       o.shadowColor = 'rgba(0,0,0,0.55)';
       o.shadowBlur = 26 * dpr;
       o.shadowOffsetY = 12 * dpr;
       o.beginPath();
-      o.roundRect(0, board.t, board.w, board.h, rr);
-      o.fillStyle = '#4a3322';
+      o.roundRect(0, t, board.w, board.h, rr);
+      const fg = o.createLinearGradient(0, board.h - rr, 0, board.h + t);
+      fg.addColorStop(0, '#5c412b');
+      fg.addColorStop(1, '#3d2a1c');
+      o.fillStyle = fg;
       o.fill();
       o.restore();
-      // 頂面
+      // 頂板
       o.save();
       o.beginPath();
       o.roundRect(0, 0, board.w, board.h, rr);
@@ -179,7 +225,6 @@ export default {
       o.fillStyle = g;
       o.fill();
       o.clip();
-      // 木紋
       for (let i = 0; i < 34; i++) {
         const y0 = rand(-10, board.h + 10);
         const amp = rand(2, 7);
@@ -197,30 +242,29 @@ export default {
         o.stroke();
       }
       o.restore();
-      // 頂邊受光
       o.beginPath();
       o.roundRect(0.75, 0.75, board.w - 1.5, board.h - 1.5, rr);
       o.strokeStyle = 'rgba(255,230,200,0.14)';
       o.lineWidth = 1.5;
       o.stroke();
-      // 洞底
+      // 洞底（深色，看起來底下是空的箱子）
       for (const h of holes) {
         o.save();
-        const p = shapePath(o, h.shape, h.x - board.x, h.y - board.y, 0, HR);
+        const p = place2(o, h.shape.path, h.x - board.x, h.y - board.y, 0, HR * h.shape.k);
         const hg = o.createRadialGradient(0, 0.2, 0.1, 0, 0, 1.1);
-        hg.addColorStop(0, '#33261b');
-        hg.addColorStop(1, '#1f1610');
+        hg.addColorStop(0, '#2c2017');
+        hg.addColorStop(1, '#1a120c');
         o.fillStyle = hg;
         o.fill(p);
         o.restore();
       }
-      // 洞內上緣的陰影另外一層，蓋在放進去的積木上面
+      // 洞內上緣的陰影另一層，蓋在放進去的積木上
       const s = shadeImg.getContext('2d');
       s.setTransform(dpr, 0, 0, dpr, m * dpr, m * dpr);
       s.clearRect(-m, -m, W, H);
       for (const h of holes) {
         s.save();
-        const p = shapePath(s, h.shape, h.x - board.x, h.y - board.y, 0, HR);
+        const p = place2(s, h.shape.path, h.x - board.x, h.y - board.y, 0, HR * h.shape.k);
         s.clip(p);
         const frame = new Path2D();
         frame.rect(-3, -3, 6, 6);
@@ -231,26 +275,18 @@ export default {
         s.fillStyle = '#000';
         s.fill(frame, 'evenodd');
         s.restore();
-        // 下緣一點反光
-        s.save();
-        shapePath(s, h.shape, h.x - board.x, h.y - board.y + 1, 0, HR);
-        s.lineWidth = 1.2 / HR;
-        s.strokeStyle = 'rgba(255,225,190,0.12)';
-        s.stroke(p);
-        s.restore();
       }
-      board.m = m;
     };
 
     const layout = () => {
       const aw = v.w - 32;
       const ah = v.h - TOP - BOTTOM;
       const land = aw > ah * 1.15;
-      c = land ? Math.min(aw / 6.6, ah / 2.36, 150) : Math.min(aw / 3.3, ah / 4.66, 150);
+      c = land ? Math.min(aw / 6.6, ah / 2.45, 150) : Math.min(aw / 3.3, ah / 4.75, 150);
       R = c * 0.34;
-      HR = R * 1.1;
+      HR = R * HOLE;
       depth = Math.max(5, R * 0.16);
-      const t = Math.max(6, c * 0.06);
+      const t = c * 0.15;
       const bw = 3.3 * c;
       const bh = 2.3 * c;
       const gap = 0.3 * c;
@@ -261,55 +297,109 @@ export default {
         const H = bh + t;
         const ox = (v.w - W) / 2;
         const oy = TOP + (ah - H) / 2;
-        board = { x: ox, y: oy, w: bw, h: bh, t };
+        board = { x: ox, y: oy, w: bw, h: bh, t, m: 28 };
         tx = ox + bw + gap;
         ty = oy + (H - 2 * c) / 2;
       } else {
         const H = bh + t + gap + 2 * c;
         const oy = TOP + (ah - H) / 2;
-        board = { x: (v.w - bw) / 2, y: oy, w: bw, h: bh, t };
+        board = { x: (v.w - bw) / 2, y: oy, w: bw, h: bh, t, m: 28 };
         tx = (v.w - 3 * c) / 2;
         ty = oy + bh + t + gap;
       }
-      holes.forEach((h, i) => ([h.x, h.y] = cellPos(i, board.x + 0.15 * c, board.y + 0.15 * c)));
+      holes.forEach((h, i) => {
+        [h.x, h.y] = cellPos(i, board.x + 0.15 * c, board.y + 0.15 * c);
+        const k = HR * h.shape.k;
+        h.path = new Path2D();
+        h.path.addPath(h.shape.path, new DOMMatrix([k, 0, 0, k, h.x, h.y]));
+      });
       for (const p of pieces) {
         const [x, y] = cellPos(p.slot, tx, ty);
         p.hx = x + p.jx * c;
         p.hy = y + p.jy * c;
         if (p.state === 'placed') [p.x, p.y] = [p.hole.x, p.hole.y];
-        else if (p.state !== 'drag') [p.x, p.y, p.vx, p.vy] = [p.hx, p.hy, 0, 0];
+        else if (p.state === 'rest') [p.x, p.y, p.vx, p.vy] = [p.hx, p.hy, 0, 0];
       }
       buildBoard();
-      if (first) {
-        first = false;
-        const p = pieces[Math.floor(Math.random() * n)];
-        removeHint = api.hint({ x: p.hx, y: p.hy, toX: p.hole.x, toY: p.hole.y });
+      // 還沒動手前，轉向後提示跟著新位置
+      if (!touched) {
+        removeHint?.();
+        removeHint = api.hint({ x: hinted.hx, y: hinted.hy, toX: hinted.hole.x, toY: hinted.hole.y });
       }
       dirty = true;
     };
-
-    let removeHint = null;
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 互動 ---------- */
+    /* ---------- 互動與音效 ---------- */
     let drag = null; // { p, id, ox, oy, px, py, rot }
     let finished = false;
     let glowT = -1;
-    let moveT = 0; // 完成後板子滑到畫面正中央
+    let moveT = 0; // 完成後箱子滑到畫面正中央
+    const shake = { t: 0, a: 0 };
+    let tremble = 0;
     const timers = [];
     const later = (f, ms) => timers.push(setTimeout(f, ms));
-    const snapR = () => Math.max(R * 1.35, 40);
+    const hisses = new Set();
+
+    const bump = (a) => {
+      if (reducedMotion) return;
+      const now = shake.a * Math.exp(-shake.t * 12);
+      shake.a = Math.max(now, a);
+      shake.t = 0;
+    };
+
+    // 空心木箱：咚一聲、木塊在裡面喀啦喀啦、一點回音
+    const boxSound = () => {
+      api.sfx.thud({ pitch: 0.6, gain: 1 });
+      api.sfx.tick({ pitch: 0.5, gain: 0.5 });
+      later(() => api.sfx.thud({ pitch: 0.6, gain: 0.3 }), 150);
+      [60, 115, 185, 270].forEach((ms, i) =>
+        later(() => api.sfx.tick({ pitch: rand(0.48, 0.85), gain: 0.42 - i * 0.08 }), ms));
+      api.haptic([10, 40, 6]);
+      bump(2.4);
+    };
+
+    // 吸附範圍內最近的洞（以洞的大小正規化距離）
+    const nearHole = (x, y) => {
+      let best = null;
+      let bd = 1;
+      for (const h of holes) {
+        const d = Math.hypot(x - h.x, y - h.y) / Math.max(HR * h.shape.k * 1.25, 40);
+        if (d < bd) [best, bd] = [h, d];
+      }
+      return best && { h: best, f: 1 - bd };
+    };
+
+    // 對這個洞最順的角度：自己的洞對齊；別的洞用最塞得進去的角度
+    const rotFor = (p, h, cur) =>
+      h === p.hole ? nearest(p.shape, 0, cur) : nearest(p.shape, p.fits.get(h).rot, cur);
 
     const pickAt = (x, y) => {
       let best = null;
-      let bd = Math.max(R * 1.05, 28);
+      let bd = Infinity;
       for (const p of pieces) {
         if (p.state !== 'rest') continue;
         const d = Math.hypot(x - p.x, y - p.y);
-        if (d < bd) [best, bd] = [p, d];
+        if (d < Math.max(R * p.shape.k * 1.05, 28) && d < bd) [best, bd] = [p, d];
       }
       return best;
+    };
+
+    const checkDone = () => {
+      if (finished || !pieces.every((q) => q.state === 'placed' || q.state === 'gone')) return;
+      finished = true;
+      later(() => (glowT = 0), 120);
+      if (pieces.some((q) => q.state === 'gone')) {
+        // 箱子裡有東西：搖一搖
+        later(() => {
+          [0, 55, 100, 160, 215, 290].forEach((ms) =>
+            later(() => api.sfx.tick({ pitch: rand(0.5, 0.9), gain: rand(0.25, 0.4) }), ms));
+          bump(2);
+          later(() => bump(1.6), 140);
+        }, 160);
+      }
+      later(() => api.done(), 420);
     };
 
     const place = (p) => {
@@ -320,11 +410,7 @@ export default {
       api.sfx.thud({ pitch: 1.15, gain: 0.8 });
       api.sfx.click({ pitch: 0.7, gain: 0.8 });
       api.haptic(14);
-      if (pieces.every((q) => q.state === 'placed')) {
-        finished = true;
-        later(() => (glowT = 0), 120);
-        later(() => api.done(), 420);
-      }
+      checkDone();
     };
 
     const offPointer = onPointer(v.canvas, {
@@ -332,12 +418,13 @@ export default {
         if (drag || finished) return;
         const p = pickAt(pt.x, pt.y);
         if (!p) return;
+        touched = true;
         removeHint?.();
         removeHint = null;
         drag = { p, id: pt.id, ox: pt.x - p.x, oy: pt.y - p.y, px: pt.x, py: pt.y, rot: p.rot };
         p.state = 'drag';
         pieces.splice(pieces.indexOf(p), 1);
-        pieces.push(p); // 拿起來的畫在最上面
+        pieces.push(p);
         api.sfx.tick({ pitch: 1.15, gain: 0.22 });
         api.haptic(4);
       },
@@ -350,29 +437,45 @@ export default {
         if (!drag || pt.id !== drag.id) return;
         const { p } = drag;
         drag = null;
-        if (Math.hypot(p.x - p.hole.x, p.y - p.hole.y) < snapR()) {
+        const near = nearHole(p.x, p.y);
+        const h = near?.h;
+        if (!h) {
+          p.state = 'rest';
+          return;
+        }
+        if (h.filled) {
+          // 已經有主人的洞：彈回去
+          api.sfx.tick({ pitch: 0.62, gain: 0.45 });
+          api.haptic(6);
+          if (!reducedMotion) p.vr += (Math.random() < 0.5 ? -1 : 1) * 7;
+          p.state = 'rest';
+          return;
+        }
+        if (h === p.hole) {
           p.state = 'snap';
           p.t = 0;
           p.from = { x: p.x, y: p.y, rot: p.rot, lift: p.lift };
           return;
         }
-        const wrong = holes.some((h) => !h.filled && h !== p.hole && Math.hypot(p.x - h.x, p.y - h.y) < snapR());
-        if (wrong) {
-          api.sfx.tick({ pitch: 0.62, gain: 0.45 });
-          api.haptic(6);
-          if (!reducedMotion) p.vr += (Math.random() < 0.5 ? -1 : 1) * 7; // 被拒絕時晃一下
+        const squeeze = !p.fits.get(h).ok;
+        p.state = 'into';
+        p.into = { h, t: 0, squeeze, m: 0, from: { x: p.x, y: p.y, rot: p.rot, lift: p.lift }, rot: rotFor(p, h, p.rot), hiss: null, popped: false, path: null };
+        if (squeeze) {
+          api.sfx.thud({ pitch: 0.85, gain: 0.7 });
+          api.haptic(8);
+        } else {
+          api.sfx.swish({ dur: 0.22, gain: 0.25, from: 1800, to: 500 });
         }
-        p.state = 'rest';
       },
     });
 
     /* ---------- 繪製 ---------- */
-    const drawPiece = (p, d, scale, shadow) => {
-      const r = R * scale;
+    // 一塊有厚度的積木。path 在 (x, y) 為中心、轉 rot、放大 size 的座標系
+    const body = (p, path, x, y, rot, size, d, shadow) => {
       ctx.fillStyle = p.side;
       for (let k = d; k > 0; k -= 1.5) {
         ctx.save();
-        const path = shapePath(ctx, p.shape, p.x, p.y + k, p.rot, r);
+        place2(ctx, path, x, y + k, rot, size);
         if (k === d && shadow) {
           ctx.shadowColor = 'rgba(0,0,0,0.5)';
           ctx.shadowBlur = shadow * v.dpr;
@@ -382,52 +485,100 @@ export default {
         ctx.restore();
       }
       ctx.save();
-      const path = shapePath(ctx, p.shape, p.x, p.y, p.rot, r);
+      place2(ctx, path, x, y, rot, size);
       ctx.fillStyle = p.color;
       ctx.fill(path);
       // 光從上方來：漸層方向不跟著積木轉
-      const gx = Math.sin(p.rot);
-      const gy = Math.cos(p.rot);
-      const g = ctx.createLinearGradient(-gx, -gy, gx, gy);
+      const gx = Math.sin(rot) / size;
+      const gy = Math.cos(rot) / size;
+      const r = R * p.shape.k;
+      const g = ctx.createLinearGradient(-gx * r, -gy * r, gx * r, gy * r);
       g.addColorStop(0, 'rgba(255,255,255,0.26)');
       g.addColorStop(0.5, 'rgba(255,255,255,0)');
       g.addColorStop(1, 'rgba(0,0,0,0.12)');
       ctx.fillStyle = g;
       ctx.fill(path);
-      ctx.lineWidth = 1.2 / r;
+      ctx.lineWidth = 1.2 / size;
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.stroke(path);
+      ctx.restore();
+    };
+
+    // 硬擠時的變形：積木輪廓往洞的輪廓靠（壓扁、拉長）
+    const morph = (p, m) => {
+      const { h } = p.into;
+      const s = ((Math.round((p.rot / TAU) * N) % N) + N) % N;
+      const rp = R * p.shape.k;
+      const rh = HR * h.shape.k * 0.9;
+      const path = new Path2D();
+      for (let k = 0; k < N; k++) {
+        const r = lerp(rp * p.shape.prof[(k - s + N) % N], rh * h.shape.prof[k], m);
+        if (k) path.lineTo(COS[k] * r, SIN[k] * r);
+        else path.moveTo(COS[k] * r, SIN[k] * r);
+      }
+      path.closePath();
+      return path;
+    };
+
+    const FALL = 0.3;
+    const timing = (a) => (a.squeeze ? { app: 0.12, pop: 0.52 } : { app: 0.14, pop: 0.14 });
+
+    const drawFall = (p) => {
+      const a = p.into;
+      const { pop } = timing(a);
+      const u = clamp((a.t - pop) / FALL, 0, 1);
+      const sc = lerp(1, 0.42, u * u);
+      ctx.save();
+      ctx.clip(a.h.path);
+      const path = a.path ?? p.shape.path;
+      const size = a.path ? sc : R * p.shape.k * sc;
+      const rot = a.path ? 0 : p.rot;
+      ctx.save();
+      place2(ctx, path, a.h.x, a.h.y + u * R * 0.12, rot, size);
+      ctx.fillStyle = p.color;
+      ctx.fill(path);
+      ctx.fillStyle = `rgba(16,10,6,${0.15 + 0.8 * u})`;
+      ctx.fill(path);
+      ctx.restore();
       ctx.restore();
     };
 
     const drawGlow = (h) => {
       const a = h.glow;
       ctx.save();
-      const p = shapePath(ctx, h.shape, h.x, h.y, 0, HR * (1 + 0.08 * (1 - a)));
+      const p = place2(ctx, h.shape.path, h.x, h.y, 0, HR * h.shape.k * (1 + 0.08 * (1 - a)));
       ctx.lineJoin = 'round';
       ctx.strokeStyle = `rgba(255,226,178,${0.16 * a})`;
-      ctx.lineWidth = 9 / HR;
+      ctx.lineWidth = 9 / (HR * h.shape.k);
       ctx.stroke(p);
       ctx.strokeStyle = `rgba(255,236,205,${0.75 * a})`;
-      ctx.lineWidth = 2 / HR;
+      ctx.lineWidth = 2 / (HR * h.shape.k);
       ctx.stroke(p);
       ctx.restore();
     };
 
-    const draw = () => {
+    const draw = (time) => {
       v.clear();
-      const m = board.m;
+      const { m } = board;
       ctx.save();
+      // 箱子這一組：完成時置中、掉東西時震一下
+      let ox = 0;
+      let oy = 0;
       if (moveT > 0) {
         const k = ease.inOutSine(moveT);
-        ctx.translate((v.w / 2 - board.x - board.w / 2) * k, (v.h / 2 - board.y - board.h / 2) * k);
+        ox = (v.w / 2 - board.x - board.w / 2) * k;
+        oy = (v.h / 2 - board.y - board.h / 2) * k;
       }
+      const sa = shake.a * Math.exp(-shake.t * 12);
+      ox += sa * Math.sin(shake.t * 75) + tremble * Math.sin(time * 0.09);
+      oy += sa * 0.6 * Math.cos(shake.t * 62);
+      ctx.translate(ox, oy);
       ctx.drawImage(boardImg, board.x - m, board.y - m, board.w + m * 2, board.h + board.t + m * 2);
-      for (const p of pieces) if (p.state === 'placed') drawPiece(p, 2, p.s, 0);
+      for (const p of pieces) if (p.state === 'placed') body(p, p.shape.path, p.x, p.y, p.rot, R * p.shape.k * p.s, 2, 0);
+      for (const p of pieces) if (p.state === 'into' && p.into.t >= timing(p.into).pop) drawFall(p);
       ctx.drawImage(shadeImg, board.x - m, board.y - m, board.w + m * 2, board.h + board.t + m * 2);
       for (const h of holes) if (h.glow > 0) drawGlow(h);
       if (glowT >= 0) {
-        // 全部放好：整塊板子輕輕一亮
         const a = Math.sin(Math.PI * clamp(glowT, 0, 1)) * (reducedMotion ? 0.1 : 0.22);
         ctx.save();
         ctx.beginPath();
@@ -441,26 +592,88 @@ export default {
         ctx.fillRect(board.x, board.y, board.w, board.h);
         ctx.restore();
       }
+      // 正在卡進去、或正在被硬擠的積木
+      for (const p of pieces) {
+        if (p.state === 'snap') body(p, p.shape.path, p.x, p.y, p.rot, R * p.shape.k, depth * (1 - p.t) + 2 * p.t, 4 * (1 - p.t));
+        if (p.state === 'into' && p.into.t < timing(p.into).pop) {
+          const a = p.into;
+          if (a.squeeze && a.t >= timing(a).app) {
+            const jx = reducedMotion ? 0 : rand(-1, 1) * (1 - a.m) * 1.4;
+            body(p, a.path, p.x + jx, p.y, 0, 1, 3, 3);
+          } else {
+            const k = clamp(a.t / timing(a).app, 0, 1);
+            body(p, p.shape.path, p.x, p.y, p.rot, R * p.shape.k, lerp(depth, 2, k), lerp(5, 2, k));
+          }
+        }
+      }
       ctx.restore();
       for (const p of pieces) {
-        if (p.state === 'placed') continue;
-        drawPiece(p, depth, 1 + p.lift * 0.07, 5 + p.lift * 12);
+        if (p.state === 'rest' || p.state === 'drag') body(p, p.shape.path, p.x, p.y, p.rot, R * p.shape.k * (1 + p.lift * 0.07), depth, 5 + p.lift * 12);
       }
     };
 
-    const stopLoop = loop((dt) => {
+    const updateInto = (p, dt) => {
+      const a = p.into;
+      const { app, pop } = timing(a);
+      a.t += dt;
+      const h = a.h;
+      if (a.t < app) {
+        const k = ease.outCubic(a.t / app);
+        p.x = lerp(a.from.x, h.x, k);
+        p.y = lerp(a.from.y, h.y, k);
+        p.rot = lerp(a.from.rot, a.rot, k);
+        return;
+      }
+      [p.x, p.y, p.rot] = [h.x, h.y, a.rot];
+      if (a.t < pop) {
+        // 硬擠：一推一縮、越擠越進去，伴隨橡膠吱吱聲
+        const u = (a.t - app) / (pop - app);
+        a.m = clamp(ease.inOutSine(u) + 0.16 * Math.sin(u * Math.PI * 3) * (1 - u), 0, 1);
+        a.path = morph(p, a.m);
+        if (!a.hiss) {
+          a.hiss = api.sfx.hiss({ type: 'bandpass', freq: 800, q: 9 });
+          hisses.add(a.hiss);
+        }
+        a.hiss.set(0.5 + 0.3 * Math.sin(a.t * 95), 650 + 1000 * a.m + 260 * Math.sin(a.t * 120));
+        tremble = Math.max(tremble, reducedMotion ? 0 : 0.9 * (1 - u * 0.4));
+        return;
+      }
+      if (a.squeeze && !a.popped) {
+        // 噗！擠過去了
+        a.popped = true;
+        a.path = morph(p, 1);
+        a.hiss?.stop();
+        hisses.delete(a.hiss);
+        api.sfx.pop({ pitch: 0.55, gain: 1 });
+        api.sfx.thud({ pitch: 0.9, gain: 0.5 });
+        api.haptic(18);
+        bump(2.8);
+      }
+      if (a.t >= pop + FALL) {
+        p.state = 'gone';
+        boxSound();
+        checkDone();
+      }
+    };
+
+    const stopLoop = loop((dt, time) => {
       let anim = false;
       const kf = 1 - Math.exp(-dt * 20);
-      for (const p of pieces) {
+      tremble = 0;
+      for (const p of [...pieces]) {
         if (p.state === 'drag') {
           const tx = drag.px - drag.ox;
           const ty = drag.py - drag.oy;
-          const d = Math.hypot(tx - p.hole.x, ty - p.hole.y);
-          const f = clamp(1 - d / snapR(), 0, 1);
-          const m = f * f * 0.55;
-          p.x = lerp(tx, p.hole.x, m);
-          p.y = lerp(ty, p.hole.y, m);
-          const tr = lerp(drag.rot, aligned(p.shape, drag.rot), ease.outCubic(f));
+          const near = nearHole(tx, ty);
+          let tr = drag.rot;
+          if (near && !near.h.filled) {
+            const m = near.f * near.f * 0.55;
+            p.x = lerp(tx, near.h.x, m);
+            p.y = lerp(ty, near.h.y, m);
+            tr = lerp(drag.rot, rotFor(p, near.h, drag.rot), ease.outCubic(near.f));
+          } else {
+            [p.x, p.y] = [tx, ty];
+          }
           p.rot += (tr - p.rot) * kf;
           p.lift += (1 - p.lift) * kf;
           anim = true;
@@ -477,7 +690,8 @@ export default {
           p.y += p.vy * dt;
           p.rot += p.vr * dt;
           p.lift += (0 - p.lift) * kf;
-          const moving = Math.abs(p.hx - p.x) + Math.abs(p.hy - p.y) > 0.2 || Math.abs(p.vx) + Math.abs(p.vy) > 1 || Math.abs(p.rot0 - p.rot) + Math.abs(p.vr) > 0.002 || p.lift > 0.01;
+          const moving = Math.abs(p.hx - p.x) + Math.abs(p.hy - p.y) > 0.2 || Math.abs(p.vx) + Math.abs(p.vy) > 1 ||
+            Math.abs(p.rot0 - p.rot) + Math.abs(p.vr) > 0.002 || p.lift > 0.01;
           if (moving) anim = true;
           else [p.x, p.y, p.rot, p.vx, p.vy, p.vr, p.lift] = [p.hx, p.hy, p.rot0, 0, 0, 0, 0];
         } else if (p.state === 'snap') {
@@ -485,10 +699,12 @@ export default {
           const k = ease.outCubic(p.t);
           p.x = lerp(p.from.x, p.hole.x, k);
           p.y = lerp(p.from.y, p.hole.y, k);
-          p.rot = lerp(p.from.rot, aligned(p.shape, p.from.rot), k);
-          p.lift = lerp(p.from.lift, 0, k);
+          p.rot = lerp(p.from.rot, nearest(p.shape, 0, p.from.rot), k);
           anim = true;
           if (p.t >= 1) place(p);
+        } else if (p.state === 'into') {
+          updateInto(p, dt);
+          anim = true;
         } else if (p.state === 'placed') {
           p.sv += (1 - p.s) * 500 * dt;
           p.sv *= Math.exp(-20 * dt);
@@ -503,6 +719,11 @@ export default {
           anim = true;
         }
       }
+      if (shake.a > 0) {
+        shake.t += dt;
+        if (shake.a * Math.exp(-shake.t * 12) < 0.05) shake.a = 0;
+        anim = true;
+      }
       if (glowT >= 0 && glowT < 1) {
         glowT = Math.min(1, glowT + dt / 0.9);
         if (!reducedMotion) moveT = Math.min(1, moveT + dt / 0.6);
@@ -510,11 +731,12 @@ export default {
       }
       if (!anim && !dirty) return;
       dirty = false;
-      draw();
+      draw(time);
     });
 
     return () => {
       timers.forEach(clearTimeout);
+      hisses.forEach((h) => h.stop());
       stopLoop();
       offPointer();
       offResize();
