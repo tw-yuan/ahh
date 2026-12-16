@@ -5,7 +5,8 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
 
 # JS/CSS 沒有版本號，每次載入都要跟伺服器確認（304 很便宜），部署後才不會跑到舊程式。
-# 用 no-cache 是因為 zone 的 Browser Cache TTL 會把 max-age=0 改成 4 小時，但不會改 no-cache。
+# 注意：自訂網域所在 zone 的 Browser Cache TTL 仍會把 .js/.css 改成 4 小時，
+# 要在該 zone 對這個主機名稱加一條 Cache Rule（Browser TTL 設為 respect origin）才會完全生效。
 /src/*
   Cache-Control: no-cache
 
