@@ -96,11 +96,17 @@ export function loop(fn) {
   let last = performance.now();
   let id = requestAnimationFrame(function tick(t) {
     if (!on) return;
-    // rAF 第一幀的時間戳可能早於 performance.now()，dt 不能是負的
-    const dt = clamp((t - last) / 1000, 0, 0.05);
-    last = t;
-    fn(dt, t);
+    // 先排下一幀：就算這一幀丟例外，遊戲也不會整個停住
     id = requestAnimationFrame(tick);
+    // rAF 時間戳可能早於或等於上一幀，dt ≤ 0 的那一格直接跳過，避免除以零
+    const dt = Math.min(0.05, (t - last) / 1000);
+    if (!(dt > 0)) return;
+    last = t;
+    try {
+      fn(dt, t);
+    } catch (err) {
+      console.error(err);
+    }
   });
   return () => { on = false; cancelAnimationFrame(id); };
 }
