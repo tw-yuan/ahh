@@ -1,115 +1,20 @@
-import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, palette } from '../kit.js';
+import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, palette, safeInsets } from '../kit.js';
+import { World, Vec2, Box, Circle, Polygon, MouseJoint, AABB } from '../../vendor/planck-1.5.1.mjs';
 
-// 推骨牌：一長串骨牌排成圖形，點任一張就往前連鎖倒下。全部倒完就完成。
-// 世界座標以骨牌高度為 1；x 向右、y 朝向觀看者、z 向上，用帶一點透視的俯視投影。
+// 推骨牌（側視、真物理）：層架上的骨牌連鎖倒下，從架子末端掉到斜槽、轉向下一層。
+// 骨牌隨時都能抓、甩、點；右下角的按鈕可以再拿骨牌丟。原本排好的骨牌全倒就完成。
+// 世界單位是公尺，骨牌高 1；y 往上。
 
 const TOP = 76;
-const CY = 0.8;  // 地面縱向壓縮
-const SV = 0.62; // 立起的高度在畫面上的比例
-const T = 0.16, W = 0.5, GAP = 0.52; // 厚度、寬度、間距
-const PHC = Math.asin((GAP - T) / 1); // 碰到下一張的角度
-const K = 0.68;  // 靠在下一張身上時，角度跟著下一張的比例
-const S0 = 0.18; // 被推的那一刻已經有的初速（以時間比例表示）
-const HALF_PI = Math.PI / 2;
-const CAM = { y: SV, z: CY };
-const LIGHT = (() => { const l = Math.hypot(0.45, 0.55, 0.9); return [-0.45 / l, -0.55 / l, 0.9 / l]; })();
-const SH = { x: 0.3, y: 0.36 }; // 每單位高度的影子位移
+const H = 1, T = 0.2, SP = 0.6;
+const GRAVITY = 22;
+const STEP = 1 / 60;
+const STEP_H = 0.25;       // 層架中間的小台階高度
+const MAX_EXTRA = 40;
+const BTN = 56;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-
-/* ---------- 圖形：回傳地面上的點（px），之後再等距取樣 ---------- */
-
-function spiral(ax, ay) {
-  const r1 = Math.min(ax, ay);
-  const kx = Math.min(ax / r1, 1.45), ky = Math.min(ay / r1, 1.45);
-  const turns = clamp(r1 / 70, 2.6, 4);
-  const r0 = r1 * 0.17;
-  const th0 = rand(0, Math.PI * 2), dir = Math.random() < 0.5 ? 1 : -1;
-  const pts = [];
-  const end = turns * Math.PI * 2;
-  for (let t = 0; t <= end; t += 0.02) {
-    const r = r0 + (r1 - r0) * (t / end);
-    pts.push([Math.cos(th0 + dir * t) * r * kx, Math.sin(th0 + dir * t) * r * ky]);
-  }
-  return { pts: pts.reverse(), lane: ((r1 - r0) / turns) * Math.min(kx, ky) };
-}
-
-function serpentine(ax, ay, pref) {
-  const tall = ay > ax;
-  const longH = tall ? ay : ax, shortH = tall ? ax : ay;
-  let k = clamp(Math.round((longH * 2) / (pref * 2.6)) + 1, 3, 7);
-  let lane = (longH * 2) / (k - 1);
-  while (lane > shortH * 0.9 && k < 9) { k++; lane = (longH * 2) / (k - 1); }
-  const r = lane / 2, s = shortH - r;
-  const pts = [];
-  for (let j = 0; j < k; j++) {
-    const p = -longH + j * lane, d = j % 2 ? -1 : 1;
-    for (let q = -s; q <= s; q += 4) pts.push([q * d, p]);
-    if (j < k - 1) {
-      for (let a = 0.08; a < Math.PI; a += 0.08) pts.push([d * (s + Math.sin(a) * r), p + r - Math.cos(a) * r]);
-    }
-  }
-  return { pts: pts.map(([q, p]) => (tall ? [q, p] : [p, q])), lane };
-}
-
-function wave(ax, ay) {
-  const tall = ay > ax;
-  const longH = tall ? ay : ax, shortH = tall ? ax : ay;
-  const f = longH / shortH > 1.6 ? 2.5 : 1.5;
-  const A = shortH * 0.78, ph = Math.random() < 0.5 ? 0 : Math.PI;
-  const pts = [];
-  for (let t = -longH; t <= longH; t += 3) {
-    const o = A * Math.sin(((t + longH) / (longH * 2)) * Math.PI * 2 * f + ph);
-    pts.push(tall ? [o, t] : [t, o]);
-  }
-  return { pts, lane: Infinity };
-}
-
-function heart(ax, ay) {
-  const s = Math.min(ax / 16.5, ay / 15);
-  const pts = [];
-  // 頭尾在上方凹口各留一段空隙，避免第一張和最後一張貼在一起
-  for (let t = 0.34; t <= Math.PI * 2 - 0.34; t += 0.01) {
-    const x = 16 * Math.sin(t) ** 3;
-    const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-    pts.push([x * s, (y - 2.5) * s]);
-  }
-  return { pts, lane: Infinity };
-}
-
-function resample(pts, step) {
-  const out = [pts[0]];
-  let [px, py] = pts[0];
-  let acc = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const [x1, y1] = pts[i];
-    let seg = Math.hypot(x1 - px, y1 - py);
-    while (acc + seg >= step) {
-      const t = (step - acc) / seg;
-      px += (x1 - px) * t;
-      py += (y1 - py) * t;
-      out.push([px, py]);
-      seg = Math.hypot(x1 - px, y1 - py);
-      acc = 0;
-    }
-    acc += seg;
-    px = x1;
-    py = y1;
-  }
-  return out;
-}
-
-// 凸包（單調鏈），用來畫影子
-function hull(p) {
-  p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const q of p) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
-  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length > 1 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
-  return lo.slice(0, -1).concat(up.slice(0, -1));
-}
-
-const FACES = [[1, 3, 7, 5], [0, 2, 6, 4], [2, 3, 7, 6], [0, 1, 5, 4], [4, 5, 7, 6], [0, 1, 3, 2]];
+const rgb = (c) => `rgb(${c.map((q) => clamp(q, 0, 255) | 0).join(',')})`;
 
 export default {
   id: 'dominoes',
@@ -119,250 +24,583 @@ export default {
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
+    const insets = safeInsets();
+    const bottomPad = Math.max(14, insets.bottom + 8);
+    const small = Math.min(v.w, v.h) < 600 || matchMedia('(pointer: coarse)').matches;
 
-    /* ---------- 依第一次的畫面決定圖形與骨牌數 ---------- */
-    const m0 = v.w < 520 ? 18 : 36;
-    const aw0 = v.w - m0 * 2, ah0 = v.h - TOP - 36;
-    const pref = clamp(Math.min(aw0 / 2, ah0 / CY / 2) / 7.5, 18, 42);
-    const axp = Math.min(aw0 / 2, 430) - pref * 0.6;
-    const ayp = Math.min(ah0 / CY / 2, 370) - pref * 0.9;
-    const kind = ['spiral', 'serpentine', 'wave', 'heart'][Math.floor(Math.random() * 4)];
-    const shape = { spiral, serpentine, wave, heart }[kind](axp, ayp, pref);
-    let len = 0;
-    for (let i = 1; i < shape.pts.length; i++) len += Math.hypot(shape.pts[i][0] - shape.pts[i - 1][0], shape.pts[i][1] - shape.pts[i - 1][1]);
-    let hd = Math.min(pref, shape.lane / 1.35);
-    if (len / (GAP * hd) > 190) hd = len / (190 * GAP);
-    if (len / (GAP * hd) < 60) hd = Math.max(16, len / (60 * GAP));
-    if (kind !== 'spiral' && Math.random() < 0.5) shape.pts.reverse();
-    const spots = resample(shape.pts, GAP * hd).map(([x, y]) => [x / hd, y / hd]);
-    const n = spots.length;
+    /* ---------- 依第一次的畫面產生布局（之後轉向只重新縮放） ---------- */
+    const m = 12;
+    const portrait = v.h > v.w * 1.1;
+    const availW = v.w - m * 2;
+    const availH = v.h - bottomPad - TOP - 10;
+    const ppm0 = portrait ? clamp(availW / 10.2, 32, 68) : clamp(Math.min(availW / 17, availH / 7.6), 32, 72);
+    const Wm = availW / ppm0;          // 世界寬（兩側有牆）
+    const Hs = availH / ppm0;          // 地面到可用頂端的高度
+    const maxN = small ? 60 : 72;
+    const k = clamp(Math.floor((Hs - 1.7) / 2.45) + 1, 2, portrait ? 6 : 3);
+    const perMax = Math.floor((Wm - 3.2) / SP);
+    const per = Math.min(perMax, Math.floor(maxN / k) + 2);
+    const need = Math.min(Wm - 0.6, per * SP + 2.9);
+    const xa = (Wm - need) / 2 + 0.3, xb = xa + need - 0.6;
+    const zone = (BTN + 24 + Math.max(insets.right, insets.bottom)) / ppm0;
+    const xbG = Math.min(xb, Wm - zone); // 地面右側讓給按鈕
 
-    const stops = (() => {
-      const all = shuffle(['rose', 'amber', 'sage', 'sky', 'plum']);
-      // 比色票再飽和一點，深色桌面上才不會灰掉
-      return all.slice(0, 3).map((k) => {
-        const c = hex(palette[k]);
-        const l = (c[0] + c[1] + c[2]) / 3;
-        return c.map((q) => clamp(l + (q - l) * 1.35, 0, 255));
-      });
-    })();
+    // 每層：方向、台階、高度
+    const dirs = [Math.random() < 0.5 ? 1 : -1];
+    for (let j = 1; j < k; j++) dirs[j] = -dirs[j - 1];
+    const steps = dirs.map((_, j) => (j < k - 1 && Math.random() < 0.5 ? STEP_H : 0));
+    const gBase = Math.min(3.3, (Hs - 1.5 - STEP_H) / Math.max(1, k - 1));
+    const yS = [], yE = [];
+    yS[k - 1] = yE[k - 1] = 0;
+    for (let j = k - 2; j >= 0; j--) {
+      yE[j] = yS[j + 1] + clamp(gBase - rand(0, 0.35), 2.35, 3.3);
+      yS[j] = yE[j] + steps[j];
+    }
+    const topM = yS[0] + 1.3; // 結構最高處
+
+    /* ---------- 物理世界 ---------- */
+    const world = new World({ gravity: Vec2(0, -GRAVITY) });
+    const ground = world.createBody();
+    ground.setUserData({ kind: 'static' });
+    const solids = []; // 靜態物件，給畫面用
+    const solid = (cx, cy, hw, hh, a = 0, kind = 'shelf', friction = 0.6) => {
+      ground.createFixture(Box(hw, hh, Vec2(cx, cy), a), { friction });
+      solids.push({ cx, cy, hw, hh, a, kind });
+    };
+    const ceil = Hs + 8;
+    solid(Wm / 2, -0.5, Wm / 2 + 0.5, 0.5, 0, 'ground');
+    ground.createFixture(Box(0.25, ceil / 2 + 1, Vec2(-0.25, ceil / 2), 0), { friction: 0.3 });
+    ground.createFixture(Box(0.25, ceil / 2 + 1, Vec2(Wm + 0.25, ceil / 2), 0), { friction: 0.3 });
+    ground.createFixture(Box(Wm / 2 + 0.5, 0.25, Vec2(Wm / 2, ceil + 0.25), 0), { friction: 0.3 });
+    // 按鈕底下放一塊斜木，骨牌不會卡在按鈕後面
+    const wedge = [Vec2(Wm - zone, 0), Vec2(Wm, 0), Vec2(Wm, zone * 0.5)];
+    ground.createFixture(Polygon(wedge), { friction: 0.02 });
+
+    // 骨牌顏色：沿路徑在三個色票間柔和漸層
+    const stops = shuffle(['rose', 'amber', 'sage', 'sky', 'plum']).slice(0, 3).map((key) => {
+      const c = hex(palette[key]);
+      const l = (c[0] + c[1] + c[2]) / 3;
+      return c.map((q) => clamp(l + (q - l) * 1.45, 0, 255));
+    });
     const colorAt = (t) => {
-      const f = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(f)), k = f - i;
-      return stops[i].map((c, j) => lerp(c, stops[i + 1][j], k));
+      const f = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(f)), r = f - i;
+      return stops[i].map((c, j) => lerp(c, stops[i + 1][j], r));
     };
 
-    const base = clamp(15 / n, 0.07, 0.17);
-    const doms = spots.map(([x, y], i) => {
-      const [x0, y0] = spots[Math.max(0, i - 1)], [x1, y1] = spots[Math.min(n - 1, i + 1)];
-      return {
-        i, x, y, a: Math.atan2(y1 - y0, x1 - x0),
-        rgb: colorAt(i / Math.max(1, n - 1)),
-        st: 0, tau: 0, phi: 0, hit: false, done: false,
-        dur: (base * (1 - 0.22 * (i / n))) / 0.224,
-        cache: null,
-      };
-    });
-    let ax = 0, ay = 0;
-    for (const [x, y] of spots) { ax = Math.max(ax, Math.abs(x)); ay = Math.max(ay, Math.abs(y)); }
-    ax += 0.8;
-    ay += 0.9;
-    const PK = 0.08 / ay;
+    const doms = [];  // 所有骨牌 {body, orig, dir, fill, fade, snd}
+    const extras = [];
+    const makeDom = (x, y, angle, color, orig, dir = 1) => {
+      const body = world.createDynamicBody({ position: Vec2(x, y), angle });
+      body.createFixture(Box(T / 2, H / 2), { density: 1, friction: 0.5, restitution: 0.05 });
+      const d = { body, orig, dir, fill: rgb(color), fade: 0, snd: 0, sprite: null };
+      body.setUserData({ kind: 'dom', d });
+      doms.push(d);
+      return d;
+    };
+    // 每張骨牌預先畫成小圖，每幀只要一次 drawImage
+    const sprite = (d) => {
+      const c = d.sprite || document.createElement('canvas');
+      const w = Math.max(2, Math.round(T * ppm * v.dpr)), h = Math.max(4, Math.round(H * ppm * v.dpr));
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = d.fill;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,250,240,0.2)';
+      g.fillRect(0, 0, w * 0.3, h);
+      g.fillStyle = 'rgba(20,12,6,0.16)';
+      g.fillRect(w * 0.78, 0, w * 0.22, h);
+      g.fillStyle = 'rgba(30,20,12,0.3)';
+      g.fillRect(0, h / 2 - v.dpr * 0.6, w, v.dpr * 1.2);
+      d.sprite = c;
+    };
 
-    /* ---------- 排版與投影 ---------- */
-    let Hd = hd, SX = 0, SY = 0, ver = 0;
+    // 一層一層排骨牌、層架、斜槽
+    const spots = [];
+    let prevE = 0;
+    for (let j = 0; j < k; j++) {
+      const d = dirs[j];
+      const last = j === k - 1;
+      const nb = j + 1 === k - 1 ? [xa, xbG] : [xa, xb];
+      const s = j === 0 ? (d > 0 ? xa + 0.3 : xb - 0.3) : prevE - 0.15 * dirs[j - 1];
+      const E = last ? 0 : d > 0 ? nb[1] - 1.95 : nb[0] + 1.95;
+      const e = last ? (d > 0 ? xbG - 0.4 : xa + 0.4) : E - 0.35 * d;
+      const dist = (e - s) * d;
+      const n = Math.max(2, Math.floor(dist / SP) + 1);
+      const gap = dist / (n - 1);
+      const stepAt = steps[j] ? Math.floor(rand(0.35, 0.65) * (n - 1)) : -1;
+      const xs = stepAt >= 0 ? s + (stepAt + 0.5) * gap * d : null;
+      for (let i = 0; i < n; i++) {
+        spots.push([s + i * gap * d, (stepAt >= 0 && i <= stepAt ? yS[j] : yE[j]) + H / 2, d]);
+      }
+      if (!last) {
+        // 層架：起點那側要蓋到上一層掉下來的斜槽
+        const outer = j === 0 ? s - 0.45 * d : prevE + 2.05 * dirs[j - 1];
+        const lo = Math.min(outer, E), hi = Math.max(outer, E);
+        if (xs == null) {
+          solid((lo + hi) / 2, yE[j] - 0.1, (hi - lo) / 2, 0.1);
+        } else {
+          const [a1, b1] = d > 0 ? [lo, xs] : [xs, hi];
+          const [a2, b2] = d > 0 ? [xs, hi] : [lo, xs];
+          solid((a1 + b1) / 2, yS[j] - 0.1, (b1 - a1) / 2, 0.1);
+          solid((a2 + b2) / 2, yE[j] - 0.1, (b2 - a2) / 2, 0.1);
+        }
+        // 下一層的斜槽與支柱：把掉下來的骨牌往回導
+        const y2 = yS[j + 1];
+        const p1 = [E + 0.3 * d, y2 + 0.9], p2 = [E + 1.9 * d, y2 + 2.0];
+        const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+        solid((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, len / 2, 0.06, Math.atan2(p2[1] - p1[1], p2[0] - p1[0]), 'ramp', 0.15);
+        solid(p2[0] - 0.08 * d, y2 + 1.0, 0.05, 1.0, 0, 'post');
+      }
+      prevE = E;
+    }
+    spots.forEach(([x, y, d], i) => makeDom(x, y, 0, colorAt(i / Math.max(1, spots.length - 1)), true, d));
+    const origs = doms.slice();
+
+    /* ---------- 排版 ---------- */
+    let ppm = ppm0, ox = 0, oy = 0;
+    let bg = null;
     let dirty = true;
-    let removeHint = null;
+    const toScreen = (x, y) => [ox + x * ppm, oy - y * ppm];
+    const toWorld = (p) => Vec2((p.x - ox) / ppm, (oy - p.y) / ppm);
+
+    const drawStatic = () => {
+      bg = document.createElement('canvas');
+      bg.width = Math.round(v.w * v.dpr);
+      bg.height = Math.round(v.h * v.dpr);
+      const g = bg.getContext('2d');
+      g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+      const rect = (s, dx, dy, fill) => {
+        const [sx, sy] = toScreen(s.cx, s.cy);
+        g.save();
+        g.translate(sx + dx, sy + dy);
+        g.rotate(-s.a);
+        g.fillStyle = fill;
+        g.fillRect(-s.hw * ppm, -s.hh * ppm, s.hw * 2 * ppm, s.hh * 2 * ppm);
+        g.restore();
+      };
+      // 地面：一張深色木桌
+      const [, gy] = toScreen(0, 0);
+      const [gx0] = toScreen(-0.1, 0), [gx1] = toScreen(Wm + 0.1, 0);
+      const grad = g.createLinearGradient(0, gy, 0, v.h);
+      grad.addColorStop(0, '#3b2e24');
+      grad.addColorStop(1, '#241c16');
+      g.fillStyle = grad;
+      g.fillRect(gx0, gy, gx1 - gx0, v.h - gy);
+      g.fillStyle = 'rgba(255,228,196,0.12)';
+      g.fillRect(gx0, gy, gx1 - gx0, 1.5);
+      for (const s of solids) {
+        if (s.kind !== 'ground') rect(s, 4, 6, 'rgba(0,0,0,0.28)');
+      }
+      g.beginPath();
+      wedge.forEach((q, i) => { const [x, y] = toScreen(q.x, q.y); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.closePath();
+      g.fillStyle = '#33281f';
+      g.fill();
+      const [wx0, wy0] = toScreen(wedge[0].x, 0), [wx1, wy1] = toScreen(wedge[2].x, wedge[2].y);
+      g.beginPath();
+      g.moveTo(wx0, wy0);
+      g.lineTo(wx1, wy1);
+      g.strokeStyle = 'rgba(255,226,190,0.18)';
+      g.lineWidth = 1.5;
+      g.stroke();
+      for (const s of solids) {
+        if (s.kind === 'ground') continue;
+        if (s.kind === 'shelf') {
+          // 層架下方的小托架
+          const [lx, ly] = toScreen(s.cx - s.hw * 0.7, s.cy - s.hh);
+          const [rx] = toScreen(s.cx + s.hw * 0.7, s.cy - s.hh);
+          g.fillStyle = '#2c241d';
+          for (const bx of [lx, rx]) {
+            g.beginPath();
+            g.moveTo(bx - 2, ly);
+            g.lineTo(bx + 2, ly);
+            g.lineTo(bx + 2, ly + ppm * 0.42);
+            g.closePath();
+            g.fill();
+          }
+        }
+        rect(s, 0, 0, s.kind === 'post' ? '#3a2d23' : '#5b4534');
+        if (s.kind !== 'post') {
+          const e = s.hh - 0.025;
+          rect({ ...s, cx: s.cx - Math.sin(s.a) * e, cy: s.cy + Math.cos(s.a) * e, hh: 0.025 }, 0, 0, 'rgba(255,226,190,0.22)');
+        }
+      }
+    };
+
+    /* ---------- 拿骨牌的按鈕 ---------- */
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon';
+    btn.setAttribute('aria-label', '拿一張骨牌');
+    btn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="7" height="17" rx="1.6"/><path d="M4.5 12h7" opacity=".55"/><path d="M18 8.5v7M14.5 12h7"/></svg>';
+    btn.style.position = 'absolute';
+    btn.style.setProperty('inline-size', `${BTN}px`);
+    btn.style.setProperty('block-size', `${BTN}px`);
+    btn.style.zIndex = '1';
+    const svg = btn.querySelector('svg');
+    svg.style.setProperty('inline-size', '26px');
+    svg.style.setProperty('block-size', '26px');
+    stage.append(btn);
+    const placeButton = () => {
+      btn.style.right = `${Math.max(16, insets.right + 12)}px`;
+      btn.style.bottom = `${Math.max(16, insets.bottom + 12)}px`;
+    };
 
     const layout = () => {
-      const m = v.w < 520 ? 18 : 36;
-      const aw = v.w - m * 2, ah = v.h - TOP - 36;
-      Hd = Math.min(aw / (ax * 2 * 1.08), ah / (ay * 2 * CY * 1.04 + SV + 0.3), hd * 1.25);
-      SX = v.w / 2;
-      SY = (TOP + 8 + v.h - 28) / 2 + (SV * Hd - ay * CY * Hd * 0.16) / 2;
-      ver++;
+      const aw = v.w - m * 2, ah = v.h - bottomPad - TOP - 10;
+      ppm = Math.min(aw / Wm, ah / Math.max(topM, 2));
+      ox = (v.w - Wm * ppm) / 2;
+      oy = v.h - bottomPad;
+      drawStatic();
+      placeButton();
+      doms.forEach(sprite);
       dirty = true;
     };
-    layout();
 
-    const proj = (x, y, z) => {
-      const s = 1 + PK * y;
-      return [SX + x * Hd * s, SY + (y * CY - z * SV) * Hd * s];
-    };
-
-    const showHint = () => {
+    /* ---------- 提示 ---------- */
+    let removeHint = null;
+    let hintTarget = null;
+    const showHint = (d) => {
       removeHint?.();
-      const first = doms.find((d) => !d.st);
-      if (!first) return;
-      const [x, y] = proj(first.x, first.y, 0.5);
+      hintTarget = d;
+      const p = d.body.getWorldPoint(Vec2(0, 0.15));
+      const [x, y] = toScreen(p.x, p.y);
       removeHint = api.hint({ x, y });
     };
-    showHint();
+    const clearHint = () => {
+      removeHint?.();
+      removeHint = null;
+      hintTarget = null;
+    };
+
+    layout();
+    showHint(origs[0]);
     const offResize = v.onResize(() => {
       layout();
-      if (removeHint) showHint();
+      if (hintTarget) showHint(hintTarget);
     });
 
-    /* ---------- 幾何 ---------- */
-    const build = (d) => {
-      const ca = Math.cos(d.a), sa = Math.sin(d.a);
-      const c = Math.cos(d.phi), s = Math.sin(d.phi);
-      const P = [];
-      const G = [];
-      for (let k = 0; k < 8; k++) {
-        const u = (k & 1 ? 0.5 : -0.5) * T, w = (k & 2 ? 0.5 : -0.5) * W, z = k & 4 ? 1 : 0;
-        const du = u - T / 2;
-        const uu = T / 2 + du * c + z * s, zz = -du * s + z * c;
-        const x = d.x + uu * ca - w * sa, y = d.y + uu * sa + w * ca;
-        P.push(proj(x, y, zz));
-        G.push([x + zz * SH.x, y + zz * SH.y]);
+    // 從正上方往下有沒有被層架擋住；被擋就往旁邊找一條掉得下去的路
+    const clearX = (x, y) => {
+      const blocked = (q) => solids.some((s) => s.kind === 'shelf' && s.cy > y + 0.6 && Math.abs(q - s.cx) < s.hw + 0.35);
+      for (let r = 0; r < 4; r += 0.1) {
+        for (const q of [x - r, x + r]) if (q > 0.5 && q < Wm - 0.5 && !blocked(q)) return q;
       }
-      const nU = [c * ca, c * sa, -s], nV = [-sa, ca, 0], nZ = [s * ca, s * sa, c];
-      const normals = [nU, nU.map((q) => -q), nV, nV.map((q) => -q), nZ, nZ.map((q) => -q)];
-      const faces = [];
-      FACES.forEach((f, j) => {
-        const nn = normals[j];
-        if (nn[1] * CAM.y + nn[2] * CAM.z <= 0.0001) return;
-        const b = 0.68 + 0.44 * Math.max(0, nn[0] * LIGHT[0] + nn[1] * LIGHT[1] + nn[2] * LIGHT[2]);
-        const col = `rgb(${d.rgb.map((q) => Math.min(255, q * b) | 0).join(',')})`;
-        let line = null;
-        if (j < 2) {
-          // 大面中間那條分隔線
-          const [a0, a1, b0, b1] = j === 0 ? [1, 5, 3, 7] : [0, 4, 2, 6];
-          const mid = (p, q) => [(P[p][0] + P[q][0]) / 2, (P[p][1] + P[q][1]) / 2];
-          const e0 = mid(a0, a1), e1 = mid(b0, b1);
-          line = [lerp(e0[0], e1[0], 0.16), lerp(e0[1], e1[1], 0.16), lerp(e0[0], e1[0], 0.84), lerp(e0[1], e1[1], 0.84)];
-        }
-        faces.push({ pts: f.map((k) => P[k]), col, line, top: j === 4 });
+      return x;
+    };
+    let firstStanding = null;
+    const spawn = () => {
+      let x = rand(0.2, 0.8) * Wm;
+      if (firstStanding && Math.random() < (removeHint ? 0.8 : 0.5)) {
+        // 落在它「後面」（連鎖來的那一側），才會把它往前推倒
+        const p = firstStanding.body.getPosition();
+        x = clearX(p.x - firstStanding.dir * 0.45, p.y) + rand(-0.3, 0.3);
+      }
+      x = clamp(x, 0.7, Wm - 0.7);
+      const color = stops[Math.floor(Math.random() * stops.length)].map((q) => q * rand(0.9, 1.08));
+      const d = makeDom(x, Math.min((oy + 40) / ppm, ceil - 1), rand(-0.5, 0.5) + (Math.random() < 0.5 ? Math.PI / 2 : 0), color, false);
+      d.body.setAngularVelocity(rand(-4, 4));
+      sprite(d);
+      extras.push(d);
+      if (extras.filter((e) => !e.fade).length > MAX_EXTRA) extras.find((e) => !e.fade).fade = 0.4;
+      api.sfx.click({ pitch: 0.75, gain: 0.35 });
+      api.haptic(5);
+      dirty = true;
+    };
+    let repeat = 0;
+    const stopRepeat = () => { clearTimeout(repeat); repeat = 0; };
+    const onBtnDown = (e) => {
+      if (e.button > 0) return;
+      clearHint();
+      spawn();
+      stopRepeat();
+      const again = (ms) => { repeat = setTimeout(() => { spawn(); again(200); }, ms); };
+      again(380);
+    };
+    const onBtnClick = (e) => { if (e.detail === 0) spawn(); };
+    btn.addEventListener('pointerdown', onBtnDown);
+    btn.addEventListener('pointerup', stopRepeat);
+    btn.addEventListener('pointercancel', stopRepeat);
+    btn.addEventListener('pointerleave', stopRepeat);
+    btn.addEventListener('click', onBtnClick);
+
+    /* ---------- 聲音：依撞擊力道 ---------- */
+    const fresh = new Set();
+    let lastSnd = 0;
+    world.on('begin-contact', (c) => fresh.add(c));
+    world.on('end-contact', (c) => fresh.delete(c));
+    world.on('post-solve', (c, imp) => {
+      if (!fresh.has(c)) return;
+      fresh.delete(c);
+      const ua = c.getFixtureA().getBody().getUserData() || {};
+      const ub = c.getFixtureB().getBody().getUserData() || {};
+      const ni = imp.normalImpulses;
+      const jn = ((ni[0] || 0) + (c.getManifold().pointCount > 1 ? ni[1] || 0 : 0)) / 0.2; // 骨牌質量約 0.2
+      const now = performance.now();
+      if (now - lastSnd < 14) return;
+      const da = ua.d, db = ub.d;
+      if ((da && now - da.snd < 90) || (db && now - db.snd < 90)) return;
+      const hard = ua.kind === 'static' || ub.kind === 'static';
+      if (hard ? jn < 0.9 : jn < 0.25) return;
+      lastSnd = now;
+      if (da) da.snd = now;
+      if (db) db.snd = now;
+      if (hard) api.sfx.thud({ pitch: rand(1.1, 1.5), gain: clamp(jn / 7, 0.08, 0.55) });
+      else api.sfx.tick({ pitch: rand(0.9, 1.14), gain: clamp(jn / 2.6, 0.12, 0.85) });
+    });
+
+    /* ---------- 指標：點＝輕推、拖＝抓著甩、空白處拖＝手指撥 ---------- */
+    const ptrs = new Map();
+    const gap = (d, wp) => {
+      const lp = d.body.getLocalPoint(wp);
+      return Math.hypot(Math.max(0, Math.abs(lp.x) - T / 2), Math.max(0, Math.abs(lp.y) - H / 2));
+    };
+    const pick = (wp, prefer) => {
+      const r = Math.max(0.4, 22 / ppm);
+      if (prefer && gap(prefer, wp) < r) return prefer; // 點在提示的那張附近，就是要推它
+      let best = null, bd = r;
+      for (const d of doms) {
+        if (d.fade) continue;
+        const dist = gap(d, wp);
+        if (dist < bd) { bd = dist; best = d; }
+      }
+      return best;
+    };
+    const clampW = (wp) => Vec2(clamp(wp.x, 0.15, Wm - 0.15), clamp(wp.y, 0.1, ceil - 0.6));
+
+    const grab = (st, wp) => {
+      const b = st.d.body;
+      st.joint = world.createJoint(new MouseJoint({ maxForce: 700 * b.getMass(), frequencyHz: 6, dampingRatio: 0.75 }, ground, b, b.getWorldPoint(st.local)));
+      st.joint.setTarget(clampW(wp));
+      b.setAwake(true);
+      st.mode = 'grab';
+      api.sfx.click({ pitch: 1.2, gain: 0.25 });
+    };
+    const release = (st) => {
+      if (st.joint) { world.destroyJoint(st.joint); st.joint = null; }
+      if (st.finger) { world.destroyBody(st.finger); st.finger = null; }
+    };
+    // 某一側是不是緊貼著別的東西（擠成一排時才換邊推；正常間距的下一張不算）
+    const freeSide = (b, side) => {
+      const p = b.getWorldPoint(Vec2(0, 0.2));
+      const x0 = p.x + side * 0.13, x1 = p.x + side * 0.3;
+      let free = true;
+      world.queryAABB(new AABB(Vec2(Math.min(x0, x1), p.y - 0.25), Vec2(Math.max(x0, x1), p.y + 0.25)), (f) => {
+        if (f.getBody() !== b && !f.getBody().isKinematic()) free = false;
+        return free;
       });
-      const shadow = hull(G).map(([x, y]) => proj(x, y, 0));
-      const cyw = d.y + sa * 0.5 * s, czw = 0.5 * c;
-      d.cache = { phi: d.phi, ver, faces, shadow, depth: cyw * SV + czw * CY };
+      return free;
     };
-    const geo = (d) => {
-      if (!d.cache || d.cache.phi !== d.phi || d.cache.ver !== ver) build(d);
-      return d.cache;
+    const tap = (st, wp) => {
+      const d = st.d, b = d.body;
+      const dx = b.getPosition().x - wp.x;
+      let dir = Math.sign(dx);
+      let pop = false;
+      if (Math.abs(dx) < 0.04) {
+        const f1 = freeSide(b, d.dir), f2 = freeSide(b, -d.dir);
+        dir = f1 || !f2 ? d.dir : -d.dir;
+        pop = !f1 && !f2; // 兩邊都被夾住：往上彈出來
+      }
+      // 同一張連點：一次比一次大力，卡住的也推得倒
+      const now = performance.now();
+      d.taps = now - (d.tapT || 0) < 3000 ? (d.taps || 1) + 1 : 1;
+      d.tapT = now;
+      const k = Math.min(4, 1 + 0.7 * (d.taps - 1));
+      const up = pop ? 3 + 1.2 * (k - 1) : 0.6 * (k - 1);
+      b.applyLinearImpulse(Vec2(dir * b.getMass() * (pop ? 1.2 : 2.6) * k, b.getMass() * up), b.getWorldPoint(Vec2(0, 0.38)), true);
+      api.sfx.tick({ pitch: 1.2, gain: 0.3 });
+      api.haptic(6);
     };
-
-    /* ---------- 推倒 ---------- */
-    let finished = false;
-    let doneTimer = 0;
-    let fallen = 0;
-
-    const push = (d) => {
-      if (d.st) return;
-      d.st = 1;
-      d.tau = S0 * d.dur;
-      fallen++;
+    const puff = (wp) => {
+      let hit = false;
+      for (const d of doms) {
+        const p = d.body.getPosition();
+        const dx = p.x - wp.x, dy = p.y - wp.y, dist = Math.hypot(dx, dy);
+        if (dist > 1.3 || dist < 1e-3) continue;
+        const f = (1 - dist / 1.3) * d.body.getMass() * 3.2;
+        d.body.applyLinearImpulse(Vec2((dx / dist) * f, (dy / dist) * f * 0.5 + f * 0.3), d.body.getWorldPoint(Vec2(0, 0.3)), true);
+        hit = true;
+      }
+      if (hit) api.sfx.swish({ dur: 0.18, gain: 0.35, from: 900, to: 2400 });
     };
 
     const offPointer = onPointer(v.canvas, {
       down(p) {
-        let best = null, bd = Math.max(30, Hd * 0.95) ** 2;
-        for (const d of doms) {
-          if (d.st) continue;
-          const [x, y] = proj(d.x, d.y, 0.45);
-          const dd = (x - p.x) ** 2 + (y - p.y) ** 2;
-          if (dd < bd) { bd = dd; best = d; }
+        const hinted = hintTarget;
+        clearHint();
+        const wp = toWorld(p);
+        const d = pick(wp, hinted);
+        const st = { sx: p.x, sy: p.y, t0: performance.now(), d, wp, joint: null, finger: null, moved: false };
+        if (d) {
+          const lp = d.body.getLocalPoint(wp);
+          st.local = Vec2(clamp(lp.x, -T / 2, T / 2), clamp(lp.y, -H / 2, H / 2));
+          st.mode = 'pending';
+        } else {
+          st.mode = 'finger';
+          st.finger = world.createKinematicBody({ position: clampW(wp), bullet: true });
+          st.finger.createFixture(Circle(0.2), { friction: 0.4 });
+          st.finger.setUserData({ kind: 'finger' });
         }
-        if (!best) return;
-        removeHint?.();
-        removeHint = null;
-        push(best);
-        api.sfx.tick({ pitch: 0.8, gain: 0.5 });
-        api.haptic(8);
+        ptrs.set(p.id, st);
+        dirty = true;
+      },
+      move(p, held) {
+        const st = ptrs.get(p.id);
+        if (!held || !st) return;
+        st.wp = toWorld(p);
+        if (Math.hypot(p.x - st.sx, p.y - st.sy) > 8) st.moved = true;
+        if (st.mode === 'pending' && st.moved && !st.d.fade) grab(st, st.wp);
+        else if (st.mode === 'grab' && st.joint) st.joint.setTarget(clampW(st.wp));
+      },
+      up(p) {
+        const st = ptrs.get(p.id);
+        if (!st) return;
+        ptrs.delete(p.id);
+        const quick = performance.now() - st.t0 < 260 && !st.moved;
+        if (st.mode === 'pending' && !st.d.fade) tap(st, toWorld(p));
+        else if (st.mode === 'finger' && quick) puff(toWorld(p));
+        release(st);
         dirty = true;
       },
     });
 
-    const stopLoop = loop((dt) => {
-      let busy = dirty;
-      dirty = false;
-      let settled = true;
-      let active = false;
-      for (let i = n - 1; i >= 0; i--) {
-        const d = doms[i];
-        if (!d.st) { settled = false; continue; }
-        if (d.done) continue;
-        busy = true;
-        settled = false;
-        active = true;
-        d.tau += dt;
-        const free = HALF_PI * Math.min(1, (d.tau / d.dur) ** 1.6);
-        const next = doms[i + 1];
-        d.done = d.hit && d.tau >= d.dur && (!next || next.done);
-        const lim = next ? (next.st ? PHC + K * next.phi : PHC) : HALF_PI;
-        if (!d.hit && free >= (next ? PHC : HALF_PI)) {
-          d.hit = true;
-          if (next && !next.st) push(next);
-          const t = i / n;
-          api.sfx.tick({ pitch: 0.86 + 0.42 * t + rand(-0.02, 0.02), gain: next ? 0.42 : 0.55 });
-          if (!next) { api.sfx.thud({ pitch: 1.5, gain: 0.25 }); api.haptic(12); }
-          else if (i % 7 === 0) api.haptic(5);
-        }
-        d.phi = Math.min(free, lim);
+    /* ---------- 繪圖 ---------- */
+    const draw = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
+      ctx.drawImage(bg, 0, 0);
+      const dpr = v.dpr;
+      const hw = (T / 2) * ppm, hh = (H / 2) * ppm;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      for (const d of doms) {
+        const p = d.body.getPosition(), a = d.body.getAngle();
+        const c = Math.cos(a), s = Math.sin(a);
+        const [sx, sy] = toScreen(p.x, p.y);
+        ctx.globalAlpha = d.fade ? d.fade / 0.4 : 1;
+        ctx.setTransform(dpr * c, -dpr * s, dpr * s, dpr * c, dpr * (sx + 3), dpr * (sy + 5));
+        ctx.fillRect(-hw, -hh, hw * 2, hh * 2);
       }
-      // 一段連鎖停下來但還有站著的骨牌：再提示一次
-      if (!active && fallen > 0 && fallen < n && !removeHint) showHint();
-      if (!finished && settled && fallen === n) {
+      for (const d of doms) {
+        const p = d.body.getPosition(), a = d.body.getAngle();
+        const c = Math.cos(a), s = Math.sin(a);
+        const [sx, sy] = toScreen(p.x, p.y);
+        ctx.globalAlpha = d.fade ? d.fade / 0.4 : 1;
+        ctx.setTransform(dpr * c, -dpr * s, dpr * s, dpr * c, dpr * sx, dpr * sy);
+        ctx.drawImage(d.sprite, -hw, -hh, hw * 2, hh * 2);
+      }
+      ctx.globalAlpha = 1;
+      // 空白處拖曳時，手指的位置
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const st of ptrs.values()) {
+        if (!st.finger) continue;
+        const p = st.finger.getPosition();
+        const [sx, sy] = toScreen(p.x, p.y);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.2 * ppm, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(239,232,220,0.1)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(239,232,220,0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    };
+
+    /* ---------- 主迴圈 ---------- */
+    let acc = 0;
+    let lastProgress = performance.now();
+    let lastFallen = -1;
+    let allFallenOnce = false;
+    let finished = false;
+    let doneTimer = 0;
+
+    const stopLoop = loop((dt) => {
+      const now = performance.now();
+
+      for (const st of ptrs.values()) {
+        // 按住不動一會兒也算抓起來
+        if (st.mode === 'pending' && now - st.t0 > 200 && !st.d.fade) grab(st, st.wp);
+        if (st.finger) {
+          const p = st.finger.getPosition(), t = clampW(st.wp);
+          st.finger.setLinearVelocity(Vec2(clamp((t.x - p.x) / STEP, -40, 40) * 0.5, clamp((t.y - p.y) / STEP, -40, 40) * 0.5));
+        }
+      }
+
+      // 額外骨牌淡出
+      for (let i = extras.length - 1; i >= 0; i--) {
+        const d = extras[i];
+        if (!d.fade) continue;
+        d.fade -= dt;
+        dirty = true;
+        if (d.fade <= 0) {
+          for (const [id, st] of ptrs) if (st.d === d) { release(st); ptrs.delete(id); }
+          world.destroyBody(d.body);
+          extras.splice(i, 1);
+          doms.splice(doms.indexOf(d), 1);
+        }
+      }
+
+      acc += dt;
+      let n = 0;
+      while (acc >= STEP && n < 3) { world.step(STEP, 6, 2); acc -= STEP; n++; }
+      if (n === 3) acc = 0;
+
+      let awake = ptrs.size > 0;
+      for (const d of doms) {
+        const b = d.body;
+        // 按鈕底下的角落：輕輕把東西推出來，不會卡在按鈕後面
+        const p = b.getPosition();
+        if (p.x > Wm - zone * 1.15 && p.y < zone * 1.6) b.applyForceToCenter(Vec2(-b.getMass() * 10, 0), true);
+        if (b.isAwake()) awake = true;
+      }
+
+      // 完成判定：原本的骨牌都倒下而且大致靜止。
+      // 靜止時傾斜超過約 20° 一定是靠在別的東西上，就算倒下（避免卡在斜面或擠成一堆時永遠完成不了）
+      let fallen = 0, still = true;
+      firstStanding = null;
+      for (const d of origs) {
+        const b = d.body;
+        if (Math.abs(Math.cos(b.getAngle())) < 0.94) {
+          fallen++;
+          if (b.isAwake() && (b.getLinearVelocity().length() > 0.3 || Math.abs(b.getAngularVelocity()) > 0.6)) still = false;
+        } else if (!firstStanding) {
+          firstStanding = d;
+        }
+      }
+      for (const st of ptrs.values()) if (st.joint && st.d.orig) still = false;
+      if (fallen !== lastFallen || ptrs.size) { lastFallen = fallen; lastProgress = now; }
+      if (fallen === origs.length && !allFallenOnce) { allFallenOnce = true; api.haptic(14); }
+      if (!finished && fallen === origs.length && still) {
         finished = true;
         doneTimer = setTimeout(() => api.done(), 350);
       }
-      if (!busy) return;
-
-      v.clear();
-      // 桌燈打在桌面上的一圈光
-      const [gx, gy] = proj(0, 0, 0);
-      const rr = Math.max(ax * Hd, ay * Hd) * 1.15;
-      const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, rr);
-      g.addColorStop(0, 'rgba(255,238,214,0.06)');
-      g.addColorStop(1, 'rgba(255,238,214,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(gx - rr, gy - rr, rr * 2, rr * 2);
-
-      const list = doms.map(geo);
-      ctx.beginPath();
-      for (const c of list) {
-        const s = c.shadow;
-        ctx.moveTo(s[0][0], s[0][1]);
-        for (let k = 1; k < s.length; k++) ctx.lineTo(s[k][0], s[k][1]);
-        ctx.closePath();
+      // 一陣子沒有新的骨牌倒下、還有站著的：提示第一張還站著的
+      if (!finished && firstStanding && !removeHint && now - lastProgress > 1800) {
+        // 優先挑旁邊有空間、推得動的那張
+        const ok = origs.find((d) => Math.abs(Math.cos(d.body.getAngle())) >= 0.94 && (freeSide(d.body, d.dir) || freeSide(d.body, -d.dir)));
+        showHint(ok || firstStanding);
       }
-      ctx.fillStyle = 'rgba(8,6,4,0.34)';
-      ctx.fill();
 
-      list.sort((a, b) => a.depth - b.depth);
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(0.6, Hd * 0.02);
-      for (const c of list) {
-        for (const f of c.faces) {
-          const [p0, p1, p2, p3] = f.pts;
-          ctx.beginPath();
-          ctx.moveTo(p0[0], p0[1]);
-          ctx.lineTo(p1[0], p1[1]);
-          ctx.lineTo(p2[0], p2[1]);
-          ctx.lineTo(p3[0], p3[1]);
-          ctx.closePath();
-          ctx.fillStyle = f.col;
-          ctx.fill();
-          ctx.strokeStyle = f.top ? 'rgba(255,250,240,0.35)' : 'rgba(20,14,8,0.18)';
-          ctx.stroke();
-          if (f.line) {
-            ctx.beginPath();
-            ctx.moveTo(f.line[0], f.line[1]);
-            ctx.lineTo(f.line[2], f.line[3]);
-            ctx.strokeStyle = 'rgba(30,20,12,0.22)';
-            ctx.stroke();
-          }
-        }
-      }
+      if (!awake && !dirty) return;
+      dirty = false;
+      draw();
     });
 
     return () => {
       clearTimeout(doneTimer);
+      stopRepeat();
       stopLoop();
       offPointer();
       offResize();
-      removeHint?.();
+      clearHint();
+      btn.removeEventListener('pointerdown', onBtnDown);
+      btn.removeEventListener('pointerup', stopRepeat);
+      btn.removeEventListener('pointercancel', stopRepeat);
+      btn.removeEventListener('pointerleave', stopRepeat);
+      btn.removeEventListener('click', onBtnClick);
+      btn.remove();
+      for (const st of ptrs.values()) release(st);
+      ptrs.clear();
       v.destroy();
     };
   },
