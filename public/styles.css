@@ -1,0 +1,233 @@
+/*
+  方向：昏暗的書桌燈下，一張暖炭色的桌面。全站沒有文字，只靠形狀、聲音和動作說話。
+  色票同步在 src/kit.js 的 palette。
+*/
+:root {
+  --paper: #1d1b19;
+  --raised: #2a2723;
+  --ink: #efe8dc;
+  --muted: #8a8174;
+  --line: #3b372f;
+  --sage: #a8c3a0;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: none;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 50% 35%, #26231f 0%, var(--paper) 55%, #141311 100%);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  view-transition-name: stage;
+}
+
+#stage > canvas.fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* 角落的兩顆按鈕 */
+.dock {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 2;
+}
+.dock button { pointer-events: auto; }
+
+button.icon {
+  inline-size: 48px;
+  block-size: 48px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(42 39 35 / .72);
+  color: var(--muted);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: color .2s, background-color .2s, transform .15s;
+}
+button.icon:hover { color: var(--ink); }
+button.icon:active { transform: scale(.92); }
+button.icon svg {
+  inline-size: 22px;
+  block-size: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 3px;
+}
+
+/* 玩過的列表 */
+#list {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  max-inline-size: none;
+  max-block-size: none;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+#list::backdrop {
+  background: rgb(10 9 8 / .55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+#list[open] {
+  display: grid;
+  place-items: end center;
+}
+.sheet {
+  inline-size: min(100%, 520px);
+  max-block-size: 80dvh;
+  overflow: auto;
+  padding: 20px 20px max(16px, env(safe-area-inset-bottom));
+  background: var(--raised);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -20px 60px rgb(0 0 0 / .35);
+}
+@media (min-width: 640px) and (min-height: 520px) {
+  #list[open] { place-items: center; }
+  .sheet { border-radius: 28px; padding-bottom: 16px; }
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 12px;
+}
+.tile {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 22px;
+  background: #34302a;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform .15s, background-color .2s;
+}
+.tile:hover { background: #3d3831; }
+.tile:active { transform: scale(.94); }
+.tile svg { inline-size: 58%; block-size: 58%; }
+.tile[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--sage); }
+.tile.empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--line);
+  cursor: default;
+}
+.sheet-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+.sheet-foot button.icon { background: #34302a; }
+#sound .off { display: none; }
+#sound[aria-pressed="false"] .on { display: none; }
+#sound[aria-pressed="false"] .off { display: inline; }
+
+/* 完成的勾勾 */
+#done {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+#done svg {
+  inline-size: min(30vmin, 150px);
+  opacity: 0;
+  transform: scale(.6);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#done circle { fill: rgb(168 195 160 / .16); stroke: var(--sage); stroke-width: 2.5; }
+#done path { stroke: var(--ink); stroke-width: 4.5; stroke-dasharray: 44; stroke-dashoffset: 44; }
+#done.show svg { animation: done-pop .55s cubic-bezier(.2, 1.5, .4, 1) forwards; }
+#done.show path { animation: draw .45s .18s ease-out forwards; }
+@keyframes done-pop { to { opacity: 1; transform: scale(1); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* 閒置時出現的手勢提示（一個半透明的指尖） */
+.hint {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  inline-size: 46px;
+  block-size: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: rgb(239 232 220 / .16);
+  border: 2px solid rgb(239 232 220 / .6);
+  pointer-events: none;
+  opacity: 0;
+  animation: hint-tap 1.8s var(--delay, 1.2s) infinite;
+}
+.hint.drag { animation-name: hint-drag; animation-duration: 2.2s; }
+@keyframes hint-tap {
+  0% { opacity: 0; transform: scale(1.5); }
+  25% { opacity: 1; transform: scale(1); }
+  40% { transform: scale(.82); }
+  60% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes hint-drag {
+  0% { opacity: 0; transform: translate(0, 0) scale(1.3); }
+  15% { opacity: 1; transform: translate(0, 0) scale(.9); }
+  75% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(.9); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.2); }
+}
+
+/* 換關 */
+::view-transition-old(stage) { animation: .3s ease-in both stage-out; }
+::view-transition-new(stage) { animation: .45s .1s cubic-bezier(.2, .8, .3, 1) both stage-in; }
+@keyframes stage-out { to { opacity: 0; transform: scale(.97); filter: blur(4px); } }
+@keyframes stage-in { from { opacity: 0; transform: scale(1.03); filter: blur(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .hint { animation: none; opacity: .7; }
+  #done.show svg { animation-duration: .01s; }
+  #done.show path { animation-duration: .01s; animation-delay: 0s; }
+}
