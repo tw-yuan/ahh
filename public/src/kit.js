@@ -96,7 +96,8 @@ export function loop(fn) {
   let last = performance.now();
   let id = requestAnimationFrame(function tick(t) {
     if (!on) return;
-    const dt = Math.min(0.05, (t - last) / 1000);
+    // rAF 第一幀的時間戳可能早於 performance.now()，dt 不能是負的
+    const dt = clamp((t - last) / 1000, 0, 0.05);
     last = t;
     fn(dt, t);
     id = requestAnimationFrame(tick);

@@ -80,7 +80,10 @@ async function play(id) {
   };
 
   if (current && document.startViewTransition && !reducedMotion) {
-    document.startViewTransition(swap);
+    // 裝置很忙時轉場可能逾時；swap 仍會執行，只需吞掉轉場本身的 rejection
+    const t = document.startViewTransition(swap);
+    t.ready.catch(() => {});
+    t.finished.catch(() => {});
   } else {
     swap();
   }
