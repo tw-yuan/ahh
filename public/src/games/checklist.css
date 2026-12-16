@@ -1,0 +1,197 @@
+/* 待辦打勾：一張乾淨的清單卡片 */
+.cl {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 84px max(20px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  container-type: size;
+  opacity: 0;
+  transition: opacity .35s, padding .45s cubic-bezier(.3, .7, .2, 1);
+}
+.cl.ready { opacity: 1; }
+
+.cl-card {
+  inline-size: min(440px, 100%);
+  padding: 10px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #312d28, #2a2723 70%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .05),
+    0 2px 6px rgb(0 0 0 / .25),
+    0 26px 60px rgb(0 0 0 / .38);
+  transition:
+    inline-size .45s cubic-bezier(.3, .7, .2, 1),
+    padding .45s cubic-bezier(.3, .7, .2, 1),
+    border-radius .45s,
+    box-shadow .6s;
+}
+
+.cl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  transition: height .45s cubic-bezier(.3, .7, .2, 1);
+}
+.cl-list li + li { border-block-start: 1px solid rgb(59 55 47 / .75); }
+
+.cl-row {
+  inline-size: 100%;
+  min-block-size: 58px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: none;
+  translate: var(--dx, 0px) 0;
+  transition: translate .4s cubic-bezier(.2, 1.4, .4, 1), background-color .2s;
+}
+.cl-row.dragging { transition: background-color .2s; }
+.cl-row:hover { background: rgb(255 255 255 / .025); }
+.cl-row:active { background: rgb(255 255 255 / .04); }
+.cl-row:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: -3px;
+}
+.cl-row[aria-checked="true"] { cursor: default; background: transparent; }
+
+/* 圓形勾選框 */
+.cl-box {
+  position: relative;
+  flex: none;
+  inline-size: 26px;
+  block-size: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #6e675c;
+  transition: background-color .16s, border-color .16s;
+}
+.cl-row:hover .cl-box { border-color: #8a8174; }
+.cl-box svg {
+  inline-size: 18px;
+  block-size: 18px;
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cl-box path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  transition: stroke-dashoffset .26s .1s cubic-bezier(.3, .7, .2, 1);
+}
+.cl-box::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid var(--sage);
+  opacity: 0;
+  pointer-events: none;
+}
+[aria-checked="true"] .cl-box {
+  background: var(--sage);
+  border-color: var(--sage);
+  animation: cl-pop .44s cubic-bezier(.3, .7, .3, 1);
+}
+[aria-checked="true"] .cl-box path { stroke-dashoffset: 0; }
+[aria-checked="true"] .cl-box::after { animation: cl-ring .55s ease-out; }
+
+/* 代表文字的灰色橫條 */
+.cl-lines {
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+.cl-bar {
+  position: relative;
+  display: block;
+  inline-size: var(--w);
+  block-size: 8px;
+  border-radius: 4px;
+  background: #4b453d;
+  transition: opacity .35s .46s;
+}
+.cl-bar + .cl-bar { block-size: 7px; background: #413c35; }
+.cl-bar::after {
+  content: '';
+  position: absolute;
+  inset-inline: -3px;
+  inset-block-start: 50%;
+  block-size: 2px;
+  margin-block-start: -1px;
+  border-radius: 1px;
+  background: #d8d0c3;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .24s var(--d, .12s) cubic-bezier(.45, .05, .25, 1);
+}
+[aria-checked="true"] .cl-bar { opacity: .42; }
+[aria-checked="true"] .cl-bar::after { transform: scaleX(1); }
+
+@keyframes cl-pop {
+  0% { scale: 1; }
+  30% { scale: .8; }
+  65% { scale: 1.16; }
+  100% { scale: 1; }
+}
+@keyframes cl-ring {
+  0% { opacity: .6; scale: 1; }
+  100% { opacity: 0; scale: 1.9; }
+}
+
+/* 全部完成：一列列滑走，卡片收成乾淨的一張 */
+.cl.clearing li {
+  translate: 72px 0;
+  opacity: 0;
+  border-color: transparent;
+  transition:
+    translate .34s cubic-bezier(.5, 0, .75, .3) calc(var(--i) * 45ms),
+    opacity .28s calc(var(--i) * 45ms + 40ms),
+    border-color .2s;
+}
+.cl-list { overflow: clip; }
+.cl.clean { padding-block-end: 84px; }
+.cl.clean .cl-card {
+  --tile: calc(min(30vmin, 150px) + 28px);
+  inline-size: var(--tile);
+  padding: calc(var(--tile) / 2) 0;
+  border-radius: 34px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .06),
+    0 0 0 1px rgb(168 195 160 / .22),
+    0 2px 6px rgb(0 0 0 / .25),
+    0 26px 60px rgb(0 0 0 / .38);
+}
+
+/* 高螢幕：列高一點 */
+@container (height > 640px) {
+  .cl-card { inline-size: min(480px, 100%); padding: 12px; }
+  .cl-row { min-block-size: 64px; }
+}
+
+/* 橫向矮螢幕：分兩欄 */
+@container (width > 540px) and (height < 480px) {
+  .cl-card { inline-size: min(760px, 100%); }
+  .cl-list { grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  .cl-list li:nth-child(2) { border-block-start: 0; }
+  .cl-row { min-block-size: 54px; padding-block: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [aria-checked="true"] .cl-box,
+  [aria-checked="true"] .cl-box::after { animation: none; }
+  .cl-row { transition: background-color .2s; }
+  .cl.clearing li { translate: none; transition: opacity .3s, border-color .2s; }
+  .cl-card, .cl-list { transition-duration: .01s; }
+}

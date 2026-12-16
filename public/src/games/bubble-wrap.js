@@ -18,7 +18,8 @@ export default {
     const ah0 = v.h - TOP - 28;
     const d0 = clamp(Math.min(aw0, ah0) / 5.5, 48, 82);
     const cols = clamp(Math.floor(aw0 / d0), 3, 8);
-    const rows = clamp(Math.floor(ah0 / (d0 * 0.87)), 3, 9);
+    let rows = clamp(Math.floor(ah0 / (d0 * 0.87)), 3, 9);
+    while (cols * rows > 48) rows--; // 一張大約 30–48 顆，不要戳太久
 
     const bubbles = Array.from({ length: cols * rows }, (_, i) => ({
       c: i % cols,
@@ -27,7 +28,9 @@ export default {
       y: 0,
       popped: false,
       t: 1, // 破掉動畫進度 0→1
-      crinkle: Array.from({ length: 4 }, () => [rand(-0.6, 0.6), rand(-0.6, 0.6), rand(-0.6, 0.6), rand(-0.6, 0.6)]),
+      // 消氣後的不規則輪廓與凹陷方向
+      wobble: Array.from({ length: 9 }, () => rand(0.84, 1.02)),
+      dent: { x: rand(-0.3, 0.3), y: rand(0, 0.35) },
     }));
     let radius = 20;
     let sheet = { x: 0, y: 0, w: 0, h: 0 };
@@ -141,23 +144,40 @@ export default {
     };
 
     const drawPopped = (b, alpha) => {
-      const r = radius * 0.9;
+      const r = radius * 0.92;
+      const n = b.wobble.length;
       ctx.globalAlpha = alpha;
+
+      // 消氣的塑膠：不規則的扁圓輪廓
       ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.035)';
+      for (let i = 0; i <= n; i++) {
+        const k = i % n;
+        const a = (k / n) * Math.PI * 2;
+        const px = b.x + Math.cos(a) * r * b.wobble[k];
+        const py = b.y + Math.sin(a) * r * b.wobble[k];
+        if (i === 0) ctx.moveTo(px, py);
+        else {
+          const am = ((k - 0.5) / n) * Math.PI * 2;
+          const rm = r * (b.wobble[k] + b.wobble[(k + n - 1) % n]) * 0.5;
+          ctx.quadraticCurveTo(b.x + Math.cos(am) * rm * 1.03, b.y + Math.sin(am) * rm * 1.03, px, py);
+        }
+      }
+      ctx.closePath();
+      const g = ctx.createRadialGradient(b.x - r * 0.3, b.y - r * 0.3, 0, b.x, b.y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.08)');
+      g.addColorStop(1, 'rgba(255,255,255,0.02)');
+      ctx.fillStyle = g;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.13)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      for (const [x1, y1, x2, y2] of b.crinkle) {
-        ctx.moveTo(b.x + x1 * r, b.y + y1 * r);
-        ctx.lineTo(b.x + x2 * r, b.y + y2 * r);
-      }
-      ctx.stroke();
+
+      // 凹陷的那一側略暗
+      const s = ctx.createRadialGradient(b.x + b.dent.x * r, b.y + b.dent.y * r, 0, b.x + b.dent.x * r, b.y + b.dent.y * r, r * 0.8);
+      s.addColorStop(0, 'rgba(0,0,0,0.16)');
+      s.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = s;
+      ctx.fill();
       ctx.globalAlpha = 1;
     };
 

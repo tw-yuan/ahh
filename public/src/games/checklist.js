@@ -1,0 +1,182 @@
+import { onPointer, rand } from '../kit.js';
+
+// 待辦打勾：點一列（或往右滑）把它勾掉，全部勾完清單收乾淨。
+
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.6l3.7 3.7 7.3-8.1"/></svg>';
+const SWIPE = 56; // 往右滑多少 px 算勾選
+
+export default {
+  id: 'checklist',
+  label: '待辦打勾',
+  icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M9.7 12.2l1.7 1.7 3.1-3.4"/><path d="M22 12h17" opacity=".45"/><circle cx="12" cy="24" r="5"/><path d="M9.7 24.2l1.7 1.7 3.1-3.4"/><path d="M22 24h12" opacity=".45"/><circle cx="12" cy="36" r="5"/><path d="M22 36h15"/></svg>`,
+
+  mount(stage, api) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('./checklist.css', import.meta.url).href;
+
+    const root = document.createElement('div');
+    root.className = 'cl';
+    const card = document.createElement('div');
+    card.className = 'cl-card';
+    const list = document.createElement('ul');
+    list.className = 'cl-list';
+    list.setAttribute('aria-label', '待辦清單');
+    card.append(list);
+    root.append(card);
+
+    const n = Math.round(rand(6, 8));
+    const timers = [];
+    const later = (f, ms) => timers.push(setTimeout(f, ms));
+    const offs = [];
+    let count = 0;
+    let finished = false;
+    let removeHint = null;
+
+    const clearHint = () => {
+      removeHint?.();
+      removeHint = null;
+    };
+
+    const finish = () => {
+      finished = true;
+      later(() => {
+        root.classList.add('clearing');
+        api.sfx.swish({ dur: 0.45, gain: 0.28, from: 900, to: 2600 });
+      }, 480);
+      const away = 480 + n * 45 + 300;
+      later(() => {
+        // 清單收起來，卡片縮成一張乾淨的小方卡
+        card.style.inlineSize = `${card.offsetWidth}px`;
+        list.style.height = `${list.offsetHeight}px`;
+        card.getBoundingClientRect();
+        root.classList.add('clean');
+        card.style.inlineSize = '';
+        list.style.height = '0px';
+      }, away);
+      later(() => api.done(), away + 320);
+    };
+
+    const rows = Array.from({ length: n }, (_, i) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--i', i);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cl-row';
+      b.setAttribute('role', 'checkbox');
+      b.setAttribute('aria-checked', 'false');
+      b.setAttribute('aria-label', `第 ${i + 1} 項`);
+      const box = document.createElement('span');
+      box.className = 'cl-box';
+      box.innerHTML = CHECK;
+      const lines = document.createElement('span');
+      lines.className = 'cl-lines';
+      const bars = Math.random() < 0.4 ? 2 : 1;
+      for (let k = 0; k < bars; k++) {
+        const bar = document.createElement('span');
+        bar.className = 'cl-bar';
+        bar.style.setProperty('--w', `${k ? rand(26, 56) : rand(44, 92)}%`);
+        bar.style.setProperty('--d', `${0.12 + k * 0.1}s`);
+        lines.append(bar);
+      }
+      b.append(box, lines);
+      li.append(b);
+      list.append(li);
+
+      const row = { b, checked: false };
+      const check = () => {
+        if (row.checked || finished) return;
+        row.checked = true;
+        clearHint();
+        b.setAttribute('aria-checked', 'true');
+        b.setAttribute('aria-disabled', 'true');
+        api.sfx.click({ pitch: 0.95, gain: 0.7 });
+        api.sfx.note(count);
+        api.haptic(10);
+        // 筆劃過去的沙沙聲
+        later(() => api.sfx.swish({ dur: 0.16, gain: 0.3, from: 2200, to: 4800 }), 130);
+        count++;
+        if (count === n) finish();
+      };
+
+      // 往右滑：整列跟著手指走一點，超過門檻就勾
+      let start = null;
+      let skipClick = false;
+      const setDx = (dx) => b.style.setProperty('--dx', `${dx}px`);
+      offs.push(onPointer(b, {
+        down(p) {
+          clearHint();
+          start = row.checked ? null : p;
+          skipClick = false;
+        },
+        move(p, held) {
+          if (!held || !start) return;
+          const dx = p.x - start.x;
+          const dy = p.y - start.y;
+          if (Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx)) {
+            skipClick = true;
+            start = null;
+            b.classList.remove('dragging');
+            setDx(0);
+            return;
+          }
+          if (dx > 6) {
+            b.classList.add('dragging');
+            setDx(Math.min(dx, SWIPE) * 0.6);
+          }
+          if (dx >= SWIPE) {
+            start = null;
+            b.classList.remove('dragging');
+            setDx(0);
+            check();
+          }
+        },
+        up() {
+          start = null;
+          b.classList.remove('dragging');
+          setDx(0);
+        },
+      }));
+      b.addEventListener('click', () => {
+        if (skipClick) {
+          skipClick = false;
+          return;
+        }
+        check();
+      });
+      return row;
+    });
+
+    // 上下鍵在列之間移動焦點
+    const onKey = (e) => {
+      const i = rows.findIndex((r) => r.b === document.activeElement);
+      if (i < 0) return;
+      const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+      if (j == null) return;
+      e.preventDefault();
+      clearHint();
+      rows[Math.max(0, Math.min(n - 1, j))].b.focus();
+    };
+    list.addEventListener('keydown', onKey);
+
+    link.addEventListener('load', () => {
+      root.classList.add('ready');
+      requestAnimationFrame(() => {
+        if (finished || count) return;
+        const s = stage.getBoundingClientRect();
+        const r = rows[0].b.querySelector('.cl-box').getBoundingClientRect();
+        removeHint = api.hint({ x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top });
+      });
+    });
+    stage.append(link, root);
+
+    return () => {
+      timers.forEach(clearTimeout);
+      offs.forEach((off) => off());
+      list.removeEventListener('keydown', onKey);
+      clearHint();
+      root.remove();
+      link.remove();
+    };
+  },
+};
