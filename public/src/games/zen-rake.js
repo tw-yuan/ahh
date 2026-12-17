@@ -1,7 +1,7 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 枯山水：拖著多齒耙子在沙盤上畫出平行溝紋；耙經石頭旁邊，溝紋自動繞成同心圈。耙過八成，整片紋路微微亮起。
-// 沙面是一張高度圖，每一格依坡度打光，所以溝紋有明暗、有立體感。
+// Zen garden: drag a multi-tine rake across the sand to draw parallel grooves; near a stone, the grooves curve into concentric rings. Once 80% is raked, the whole pattern glows softly.
+// The sand is a height map lit per cell by slope, so the grooves show light, shadow, and depth.
 
 const TOP = 76;
 const SIDE = 16;
@@ -15,7 +15,7 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bufs = null;
 function buffers(ac) {
@@ -35,7 +35,7 @@ function buffers(ac) {
     d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
     b6 = w * 0.115926;
   }
-  // 沙粒顆粒包絡：很密、很短
+  // Sand grain envelope: very dense, very short
   const gr = 8000;
   const grain = ac.createBuffer(1, gr, gr);
   const gd = grain.getChannelData(0);
@@ -52,7 +52,7 @@ function buffers(ac) {
   return bufs;
 }
 
-// 沙沙聲：粉紅雜訊 2–5kHz 帶通 + 顆粒 AM，音量跟速度
+// Sand hiss: pink noise band-passed at 2–5kHz + grain AM, volume follows speed
 function sandVoice(ac, out, b) {
   const src = ac.createBufferSource();
   src.buffer = b.pink;
@@ -70,7 +70,7 @@ function sandVoice(ac, out, b) {
   amg.gain.value = 0.9;
   const lvl = ac.createGain();
   lvl.gain.value = 0;
-  // 底下一層低一點的「嘶」，讓聲音不會太尖
+  // A lower "hiss" layer underneath keeps the sound from getting too sharp
   const lp = ac.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = 900;
@@ -98,7 +98,7 @@ function sandVoice(ac, out, b) {
   };
 }
 
-/* ---------- 靜態圖：石頭、木框、沙粒 ---------- */
+/* ---------- Static images: stones, wooden frame, sand grain ---------- */
 
 function stoneShape(r) {
   const n = 14;
@@ -125,7 +125,7 @@ function drawStone(g, st) {
   const { x, y, r } = st;
   g.save();
   g.translate(x, y);
-  // 落在沙上的影子與壓痕
+  // Shadow and impression on the sand
   const sh = g.createRadialGradient(r * 0.25, r * 0.35, r * 0.6, r * 0.25, r * 0.35, r * 1.45);
   sh.addColorStop(0, 'rgba(30,22,14,0.55)');
   sh.addColorStop(1, 'rgba(30,22,14,0)');
@@ -142,7 +142,7 @@ function drawStone(g, st) {
   g.fill(st.path);
   g.save();
   g.clip(st.path);
-  // 石頭的斑點與紋路
+  // Spots and veins on the stone
   for (let i = 0; i < r * 5; i++) {
     g.fillStyle = Math.random() < 0.5 ? 'rgba(255,250,240,0.12)' : 'rgba(10,8,6,0.16)';
     g.beginPath();
@@ -174,7 +174,7 @@ function drawStone(g, st) {
       g.fill();
     }
   }
-  // 底部的暗邊（陷進沙裡）
+  // Dark edge at the bottom (sunk into the sand)
   const rim = g.createLinearGradient(0, -r, 0, r);
   rim.addColorStop(0.6, 'rgba(0,0,0,0)');
   rim.addColorStop(1, 'rgba(0,0,0,0.35)');
@@ -187,7 +187,7 @@ function drawStone(g, st) {
   g.restore();
 }
 
-// 木框：外圈深色木頭、內緣往沙面投下的陰影
+// Wooden frame: dark wood outside, with the inner edge casting a shadow onto the sand
 function drawFrame(g, W, H, F) {
   const hole = new Path2D();
   hole.rect(F, F, W - F * 2, H - F * 2);
@@ -202,7 +202,7 @@ function drawFrame(g, W, H, F) {
   wood.addColorStop(1, '#3a281b');
   g.fillStyle = wood;
   g.fillRect(0, 0, W, H);
-  // 木紋
+  // Wood grain
   g.lineWidth = 1;
   for (let i = 0; i < 70; i++) {
     const horiz = Math.random() < 0.5;
@@ -219,7 +219,7 @@ function drawFrame(g, W, H, F) {
     }
     g.stroke();
   }
-  // 四角的接縫
+  // Corner joints
   g.strokeStyle = 'rgba(15,8,4,0.5)';
   g.beginPath();
   g.moveTo(0, 0);
@@ -232,7 +232,7 @@ function drawFrame(g, W, H, F) {
   g.lineTo(W - F, H - F);
   g.stroke();
   g.restore();
-  // 斜角亮邊
+  // Bevel highlight
   g.strokeStyle = 'rgba(255,220,170,0.18)';
   g.lineWidth = 1.5;
   g.beginPath();
@@ -241,7 +241,7 @@ function drawFrame(g, W, H, F) {
   g.strokeStyle = 'rgba(0,0,0,0.5)';
   g.lineWidth = 1.5;
   g.strokeRect(F - 0.75, F - 0.75, W - F * 2 + 1.5, H - F * 2 + 1.5);
-  // 框在沙上的內陰影（光從左上，所以上緣和左緣比較深）
+  // Inner shadow of the frame on the sand (light comes from the upper left, so the top and left edges are darker)
   g.save();
   g.clip(hole);
   const d = F * 1.1;
@@ -261,11 +261,11 @@ function drawFrame(g, W, H, F) {
   g.restore();
 }
 
-// 耙子（本地座標：耙齒橫桿中心在原點，拉的方向是 +x）
+// Rake (local coords: the crossbar center is at the origin, and the pull direction is +x)
 function drawRake(g, s, L, run) {
   const bar = L + s * 0.35;
   const hl = L * 2.4;
-  // 影子
+  // Shadow
   g.save();
   g.translate(s * 0.35, s * 0.55);
   g.fillStyle = 'rgba(20,12,6,0.28)';
@@ -278,7 +278,7 @@ function drawRake(g, s, L, run) {
   g.fillStyle = hs;
   g.fillRect(0, -s * 0.2, hl, s * 0.4);
   g.restore();
-  // 耙齒：橫桿後方露出的小木釘
+  // Tines: small wooden pegs showing behind the crossbar
   for (let j = 0; j < TEETH; j++) {
     const u = (j - (TEETH - 1) / 2) * s;
     g.fillStyle = '#5a3f28';
@@ -286,7 +286,7 @@ function drawRake(g, s, L, run) {
     g.roundRect(-s * 0.62, u - s * 0.11, s * 0.5, s * 0.22, s * 0.1);
     g.fill();
   }
-  // 握柄：往拉的方向伸出去，越遠越淡（往上翹出畫面）
+  // Handle: extends in the pull direction and fades with distance (angling up out of view)
   const hg = g.createLinearGradient(0, 0, hl, 0);
   hg.addColorStop(0, 'rgba(178,140,92,1)');
   hg.addColorStop(0.65, 'rgba(178,140,92,0.85)');
@@ -300,7 +300,7 @@ function drawRake(g, s, L, run) {
   hh.addColorStop(1, 'rgba(255,236,200,0)');
   g.fillStyle = hh;
   g.fillRect(0, -s * 0.12, hl, s * 0.07);
-  // 橫桿
+  // Crossbar
   const wood = g.createLinearGradient(-s * 0.28, 0, s * 0.28, 0);
   wood.addColorStop(0, '#9a7246');
   wood.addColorStop(0.45, '#c59c66');
@@ -324,7 +324,7 @@ function drawRake(g, s, L, run) {
 
 export default {
   id: 'zen-rake',
-  label: '枯山水',
+  label: 'Zen garden',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="31" cy="30" r="5"/><path d="M31 19a11 11 0 0 1 0 22" opacity=".55"/><path d="M5 12h26M5 19h17M5 26h13M5 33h14" opacity=".55"/><path d="M38 6v14M38 13h7"/></svg>`,
 
   mount(stage, api) {
@@ -335,15 +335,15 @@ export default {
     const availH = () => v.h - TOP - bottom;
     const W = Math.round(clamp(availW(), 200, 760));
     const H = Math.round(clamp(availH(), 200, 900));
-    const F = Math.round(clamp(Math.min(W, H) * 0.045, 12, 22)); // 木框寬
+    const F = Math.round(clamp(Math.min(W, H) * 0.045, 12, 22)); // frame width
     const SW = W - F * 2;
     const SH = H - F * 2;
-    const s = clamp(Math.min(SW, SH) * 0.036, 9, 16); // 耙齒間距
-    const L = (TEETH * s) / 2; // 耙子半寬
-    const A = s * 0.17; // 溝深
+    const s = clamp(Math.min(SW, SH) * 0.036, 9, 16); // tine spacing
+    const L = (TEETH * s) / 2; // rake half-width
+    const A = s * 0.17; // groove depth
     const RES = clamp(v.dpr, 1, 2);
 
-    /* ---------- 高度圖 ---------- */
+    /* ---------- Height map ---------- */
     const c = Math.max(2, Math.sqrt((SW * SH) / 90000));
     const GW = Math.ceil(SW / c);
     const GH = Math.ceil(SH / c);
@@ -354,7 +354,7 @@ export default {
     const stoneMask = new Uint8Array(N);
     const ringW = new Float32Array(N);
     const ringH = new Float32Array(N);
-    // 平整的沙面，帶一點很緩的起伏
+    // Flat sand with very gentle undulation
     {
       const ph = [rand(0, TAU), rand(0, TAU), rand(0, TAU)];
       for (let j = 0; j < GH; j++) {
@@ -371,7 +371,7 @@ export default {
       }
     }
 
-    // 石頭：兩到三顆，彼此分開、離邊有距離
+    // Stones: two or three, spaced apart and away from the edges
     const stones = [];
     {
       const count = Math.random() < 0.5 ? 2 : 3;
@@ -387,7 +387,7 @@ export default {
         stones.push({ x, y, r, rot: rand(0, TAU), path: stoneShape(r), moss: Math.random() < 0.5, light: t([150, 144, 134]), mid: t([96, 92, 86]), dark: t([48, 45, 42]) });
       }
     }
-    // 每格離哪顆石頭近：石頭底下不動，周圍一圈用同心圓的溝
+    // Nearest stone for each cell: sand under a stone stays fixed, and the ring around it uses concentric grooves
     const Z = RINGS * s;
     for (let j = 0; j < GH; j++) {
       for (let i = 0; i < GW; i++) {
@@ -409,7 +409,7 @@ export default {
       }
     }
 
-    // 覆蓋率：以耙齒間距為格，石頭底下不算
+    // Coverage: cells sized by tine spacing; areas under stones don't count
     const CG = s;
     const CX = Math.ceil(SW / CG);
     const CY = Math.ceil(SH / CG);
@@ -427,7 +427,7 @@ export default {
       }
     }
 
-    /* ---------- 沙面打光 ---------- */
+    /* ---------- Sand lighting ---------- */
     const sandC = document.createElement('canvas');
     sandC.width = GW;
     sandC.height = GH;
@@ -468,7 +468,7 @@ export default {
       sandG.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
       if (glow) paintGlow(x0, y0, x1, y1);
     };
-    // 完成後的亮光層：朝光的坡越亮
+    // Glow layer after completion: slopes facing the light glow brighter
     let glow = null;
     let glowC = null;
     const paintGlow = (x0, y0, x1, y1) => {
@@ -483,7 +483,7 @@ export default {
     shade(0, 0, GW - 1, GH - 1);
     dirty = null;
 
-    // 靜態上層：沙粒、石頭、木框
+    // Static top layer: sand grain, stones, wooden frame
     const top = document.createElement('canvas');
     top.width = Math.ceil(W * RES);
     top.height = Math.ceil(H * RES);
@@ -497,7 +497,7 @@ export default {
       for (const st of stones) drawStone(g, st);
       drawFrame(g, W, H, F);
     }
-    // 桌上的影子（低解析）
+    // Shadow on the table (low res)
     const SP = 50;
     const shadowC = document.createElement('canvas');
     shadowC.width = Math.ceil((W + SP * 2) / 4);
@@ -514,7 +514,7 @@ export default {
       g.fill();
     }
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let k = 1;
     let rot = false;
     let cx = 0;
@@ -534,7 +534,7 @@ export default {
       else ctx.setTransform(d * k, 0, 0, d * k, d * (cx - (W * k) / 2), d * (cy - (H * k) / 2));
     };
 
-    // 耙子先放在提示起點
+    // Place the rake at the hint start point first
     let pos = { x: F + SW * 0.22, y: F + SH * 0.5 };
     let dir = { x: 1, y: 0 };
     const layout = () => {
@@ -557,7 +557,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let ac = null;
     let voice = null;
     const ensureAudio = () => {
@@ -566,7 +566,7 @@ export default {
       voice = sandVoice(ac, audioOut(), buffers(ac));
     };
 
-    /* ---------- 耙 ---------- */
+    /* ---------- Raking ---------- */
     let gained = 0;
     const markDirty = (i0, j0, i1, j1) => {
       if (!dirty) dirty = { x0: i0, y0: j0, x1: i1, y1: j1 };
@@ -578,7 +578,7 @@ export default {
       }
     };
 
-    // 在 (x, y) 蓋一下耙子：橫跨方向用溝紋剖面，石頭周圍改成同心圓剖面
+    // Stamp the rake at (x, y): use the groove profile across the rake, and switch to a concentric profile around stones
     const stamp = (x, y, d) => {
       const nx = -d.y;
       const ny = d.x;
@@ -639,7 +639,7 @@ export default {
       if (len < 0.01) return;
       const n = Math.max(1, Math.ceil(len / (c * 0.8)));
       for (let q = 1; q <= n; q++) {
-        // 方向跟著移動慢慢轉，急轉彎時轉快一點
+        // The direction slowly turns to follow movement, and turns faster on sharp turns
         const mx = dx / len;
         const my = dy / len;
         const dot = dir.x * mx + dir.y * my;
@@ -692,7 +692,7 @@ export default {
         last = toWorld(p);
         pos = last;
         onStone = inStone(last);
-        // 原地按一下也留下一排齒痕，沙沙一聲
+        // A tap in place also leaves a row of tine marks with a rustle
         stamp(last.x, last.y, dir);
         if (!onStone) api.sfx.crunch({ gain: 0.18, grains: 4, dur: 0.05 });
         redraw = true;
@@ -715,7 +715,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const draw = () => {
       const d = v.dpr;
       ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -733,7 +733,7 @@ export default {
         ctx.globalAlpha = 1;
       }
       ctx.drawImage(top, 0, 0, W, H);
-      // 完成：一道柔光斜斜掃過沙盤
+      // Done: a soft light sweeps diagonally across the sand
       if (glowC && !reducedMotion && ft < 1.3) {
         const q = ft / 1.3;
         ctx.save();
@@ -756,7 +756,7 @@ export default {
       ctx.restore();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const stopLoop = loop((dt) => {
       const held = pid !== null;
       speed *= Math.exp(-dt * (held ? 5 : 12));

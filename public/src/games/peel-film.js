@@ -1,12 +1,12 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion } from '../kit.js';
 
-// 撕保護膜：抓住角落的拉片往對角拉，膜沿折線翻起來，底下是更亮更乾淨的螢幕。
-// 折線是「拉片尖端」和「手指」之間的垂直平分線；翻起的部分越拉越立起來（沿拉的方向壓扁），
-// 這樣手指還在螢幕內就能撕到底。
+// Peeling a screen protector: grab the tab at the corner and pull toward the opposite corner. The film folds back along a crease, revealing a brighter, cleaner screen underneath.
+// The crease is the perpendicular bisector between the tab tip and the finger. The lifted part stands up more as you pull (squashed along the pull direction),
+// so you can peel it all the way while your finger is still inside the screen.
 
 const TOP = 76;
 const BOTTOM = 28;
-const DONE_AT = 0.82; // 露出約八成五就整張脫離
+const DONE_AT = 0.82; // The whole film comes off once about 82% is exposed
 const DETACH_T = 0.32;
 const FLY_T = 0.5;
 const SHINE_T = 0.6;
@@ -17,7 +17,7 @@ const smooth = (x) => {
 };
 const dot = (p, n) => p[0] * n[0] + p[1] * n[1];
 
-// 圓角矩形轉成凸多邊形（順時針）
+// Converts a rounded rectangle into a convex polygon (clockwise)
 function roundRectPoly(x, y, w, h, r, seg = 6) {
   const pts = [];
   const corners = [
@@ -35,7 +35,7 @@ function roundRectPoly(x, y, w, h, r, seg = 6) {
   return pts;
 }
 
-// 用半平面 f(p) >= 0 切凸多邊形；cut 收集切口端點
+// Clips a convex polygon with the half-plane f(p) >= 0; cut collects the endpoints of the cut
 function clip(pts, f, cut) {
   const out = [];
   for (let i = 0; i < pts.length; i++) {
@@ -80,7 +80,7 @@ function makeNoise() {
 
 export default {
   id: 'peel-film',
-  label: '撕保護膜',
+  label: 'Peeling a screen protector',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="11" y="4" width="26" height="40" rx="6" opacity=".45"/><path d="M37 26.5H20.5V43z"/><path d="M15.5 10.5l4-4" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -89,10 +89,10 @@ export default {
     const noise = makeNoise();
     const noisePat = ctx.createPattern(noise, 'repeat');
 
-    let dev = null; // 機身、螢幕、膜的位置
-    let wall = null; // 桌布（離屏）
-    let base = null; // 機身 + 乾淨螢幕（離屏）
-    let tex = null; // 貼著膜的螢幕樣子（離屏）
+    let dev = null; // Positions of the phone body, screen and film
+    let wall = null; // Wallpaper (offscreen)
+    let base = null; // Phone body + clean screen (offscreen)
+    let tex = null; // How the screen looks with the film on (offscreen)
     let filmPoly = [];
     let filmArea = 1;
     let tabPoly = [];
@@ -100,7 +100,7 @@ export default {
     let tip = [0, 0];
     let D = 1;
 
-    let pv = [0, 0]; // 拉片尖端被拉到哪（相對原位，以膜的寬高為單位）
+    let pv = [0, 0]; // Where the tab tip has been pulled (relative to its start, in units of film width and height)
     let grabOff = null;
     let recoil = null;
     let phase = 'peel'; // peel → detach → fly → gone
@@ -116,7 +116,7 @@ export default {
     let buzzAt = 0;
     let doneTimer = 0;
 
-    /* ---------- 版面與離屏圖 ---------- */
+    /* ---------- Layout and offscreen images ---------- */
 
     const layout = () => {
       const ax = 16;
@@ -152,7 +152,7 @@ export default {
       filmPoly = roundRectPoly(film.x, film.y, film.w, film.h, film.r);
       filmArea = area(filmPoly);
 
-      // 拉片：從膜的右下圓角往外斜伸出去
+      // Tab: extends diagonally outward from the film's bottom-right rounded corner
       const o = [Math.SQRT1_2, Math.SQRT1_2];
       const q = [-o[1], o[0]];
       const fr = film.r;
@@ -193,7 +193,7 @@ export default {
       g.scale(dpr, dpr);
       const w = s.w;
       const h = s.h;
-      // 黃昏的天空
+      // Dusk sky
       const sky = g.createLinearGradient(0, 0, 0, h);
       sky.addColorStop(0, '#2c2425');
       sky.addColorStop(0.26, '#5c3a37');
@@ -203,7 +203,7 @@ export default {
       sky.addColorStop(1, '#f2cd9a');
       g.fillStyle = sky;
       g.fillRect(0, 0, w, h);
-      // 太陽與光暈
+      // Sun and glow
       const m = Math.min(w, h);
       const sx = w * 0.64;
       const sy = h * 0.585;
@@ -216,7 +216,7 @@ export default {
       g.arc(sx, sy, m * 0.075, 0, Math.PI * 2);
       g.fillStyle = '#fbe6c0';
       g.fill();
-      // 層層山丘
+      // Layered hills
       const hill = (yb, amp, col, seed) => {
         g.beginPath();
         g.moveTo(0, h);
@@ -265,7 +265,7 @@ export default {
       const g = c.getContext('2d');
       g.setTransform(dpr, 0, 0, dpr, (pad - x) * dpr, (pad - y) * dpr);
 
-      // 側鍵
+      // Side buttons
       g.fillStyle = '#34302b';
       g.beginPath();
       if (type === 'phone') {
@@ -278,7 +278,7 @@ export default {
       }
       g.fill();
 
-      // 桌面上的影子與機身
+      // Shadow on the desk, then the phone body
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.55)';
       g.shadowBlur = 30 * dpr;
@@ -292,7 +292,7 @@ export default {
       g.fill();
       g.restore();
 
-      // 金屬邊框
+      // Metal frame
       g.beginPath();
       g.roundRect(x + 1, y + 1, w - 2, h - 2, r - 1);
       const rim = g.createLinearGradient(x, y, x + w, y + h);
@@ -303,14 +303,14 @@ export default {
       g.lineWidth = 2;
       g.stroke();
 
-      // 黑色玻璃面板
+      // Black glass panel
       const ins = Math.max(3, w * 0.012);
       g.beginPath();
       g.roundRect(x + ins, y + ins, w - ins * 2, h - ins * 2, r - ins);
       g.fillStyle = '#0d0d0e';
       g.fill();
 
-      // 乾淨的螢幕：清楚、飽和，加一道俐落的光澤
+      // Clean screen: sharp and saturated, with one crisp highlight
       g.save();
       g.beginPath();
       g.roundRect(s.x, s.y, s.w, s.h, s.r);
@@ -332,7 +332,7 @@ export default {
       base = { c, x: x - pad, y: y - pad, w: w + pad * 2, h: h + pad * 2 };
     };
 
-    // 貼著膜的螢幕：模糊、偏暗、霧白、帶點顆粒和柔和反光
+    // Screen with the film on: blurry, darker, hazy white, slightly grainy, with soft reflections
     const renderTex = () => {
       const { film: f, screen: s } = dev;
       const dpr = v.dpr;
@@ -371,7 +371,7 @@ export default {
       g.fillStyle = rf;
       g.fillRect(0, 0, f.w, f.h);
 
-      // 幾顆小氣泡
+      // A few small bubbles
       for (let i = 0; i < 4; i++) {
         const bx = rand(0.15, 0.85) * f.w;
         const by = rand(0.15, 0.85) * f.h;
@@ -398,9 +398,9 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 折線幾何 ---------- */
+    /* ---------- Crease geometry ---------- */
 
-    // 剛掀起時像翻書一樣平貼，越拉越立起來
+    // When first lifted it lies flat like a turned page, then stands up more as you pull
     const lift = (d) => lerp(0.75, 0.15, smooth(d / D));
 
     const geom = (fixed) => {
@@ -414,19 +414,19 @@ export default {
         const vx = pv[0] * f.w;
         const vy = pv[1] * f.h;
         const raw = Math.atan2(vy, vx);
-        // 只能往膜的方向（左到上之間）拉
+        // Pulling is only allowed toward the film (between left and up)
         ang = raw;
         if (ang > -Math.PI / 2 && ang <= Math.PI / 4) ang = -Math.PI / 2;
         else if (ang > Math.PI / 4) ang = Math.PI;
         d = Math.max(0, Math.hypot(vx, vy) * Math.cos(raw - ang));
       }
       const n = [Math.cos(ang), Math.sin(ang)];
-      const fs = lift(d); // 翻起部分的壓扁比例
-      const e = d / (1 + fs); // 折線離拉片尖端的距離
+      const fs = lift(d); // Squash ratio of the lifted part
+      const e = d / (1 + fs); // Distance from the crease to the tab tip
       const k = 1 + fs;
       let c0 = Infinity;
       for (const p of tabPoly) c0 = Math.min(c0, dot(p, n));
-      const stay = (p) => dot(p, n) - c0 - e; // >= 0 表示還貼著
+      const stay = (p) => dot(p, n) - c0 - e; // >= 0 means still stuck down
       const cut = [];
       const U = clip(filmPoly, stay);
       const R = clip(filmPoly, (p) => -stay(p), cut);
@@ -457,7 +457,7 @@ export default {
       };
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const path = (pts, dx = 0, dy = 0) => {
       ctx.beginPath();
@@ -486,7 +486,7 @@ export default {
       ctx.restore();
     };
 
-    // 光帶：在 0..1 的漸層上放一條寬 w、亮度 peak 的帶子
+    // Light band: places a band of width w and brightness peak on a 0..1 gradient
     const band = (gr, pos, w, peak) => {
       for (let i = 0; i <= 24; i++) {
         const x = i / 24;
@@ -501,7 +501,7 @@ export default {
       v.clear();
       ctx.drawImage(base.c, base.x, base.y, base.w, base.h);
 
-      // 還貼著的膜
+      // Film still stuck down
       if (g.U.length > 2) {
         ctx.save();
         path(g.U);
@@ -518,7 +518,7 @@ export default {
 
       const alpha = 1 - fly;
       if (g.R.length > 2 && alpha > 0) {
-        // 折線旁、剛露出的螢幕上有一點影子（膜正被掀起）
+        // A slight shadow on the newly exposed screen next to the crease (the film is being lifted)
         const sw = clamp(g.e * 0.16, 4, 30);
         const sg = ctx.createLinearGradient(g.F[0], g.F[1], g.F[0] - g.n[0] * sw, g.F[1] - g.n[1] * sw);
         sg.addColorStop(0, `rgba(0,0,0,${0.3 * alpha})`);
@@ -528,7 +528,7 @@ export default {
         ctx.fill();
       }
 
-      // 翻起來的膜
+      // Lifted film
       const drift = reducedMotion ? 0 : ease.inOutSine(fly) * D * 0.3;
       const dx = g.n[0] * drift + g.n[1] * drift * 0.15;
       const dy = g.n[1] * drift - g.n[0] * drift * 0.15;
@@ -559,7 +559,7 @@ export default {
         ctx.strokeStyle = 'rgba(255,255,255,0.45)';
         ctx.lineWidth = 1;
         ctx.stroke();
-        // 折痕的亮線
+        // Bright line along the crease
         if (g.cut.length === 2 && fly === 0) {
           ctx.beginPath();
           ctx.moveTo(g.cut[0][0], g.cut[0][1]);
@@ -584,7 +584,7 @@ export default {
         ctx.restore();
       }
 
-      // 完成時刷過螢幕的光
+      // Light that sweeps across the screen on completion
       if (shine >= 0) {
         const s = dev.screen;
         ctx.save();
@@ -599,12 +599,12 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const startDetach = () => {
       phase = 'detach';
       t = 0;
-      // 找出整張膜都翻起來所需的拉動距離
+      // Find the pull distance needed to lift the whole film
       let d = G.d;
       const eEnd = G.far() + 4;
       for (let i = 0; i < 6; i++) d = eEnd * (1 + lift(d));
@@ -648,7 +648,7 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       if (phase === 'peel') {
@@ -662,7 +662,7 @@ export default {
         if (!dirty && !grabOff) return;
         if (dirty) G = geom();
         const peeling = G.R.length > 2;
-        // 黏膠撕開聲：越快越大聲、越亮
+        // Adhesive peeling sound: faster is louder and brighter
         if (grabOff) {
           espd = lerp(espd, Math.max(0, (G.e - lastE) / Math.max(dt, 0.001)), 0.25);
           const lv = clamp(espd / 650, 0, 1);
@@ -708,7 +708,7 @@ export default {
         }
         return;
       }
-      // 膜飄走淡出，螢幕刷過一道光
+      // The film drifts away and fades out; a light sweeps across the screen
       G = geom({ ang: detach.ang, d: detach.d1 });
       const fly = Math.min(1, t / FLY_T);
       const sh = reducedMotion ? -1 : (t - FLY_T * 0.3) / SHINE_T;

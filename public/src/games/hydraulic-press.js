@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, seeded, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 液壓機：按住讓壓板下降，放開就回升。物品被壓扁、變形、迸裂、噴出內容物。輪流壓完四件就完成。
+// Hydraulic press: hold to lower the plate; release to raise it. Items flatten, deform, burst, and spray out their contents. Done after pressing four items in turn.
 
 const TOP = 76;
 const KINDS = ['ball', 'jelly', 'crayons', 'balloon', 'cookies', 'egg'];
 const COUNT = 4;
-const V_DOWN = 1.05; // 壓板空載下降速度（U/s）
+const V_DOWN = 1.05; // Plate descent speed with no load (U/s)
 const V_UP = 0.8;
-const G = 20; // 碎片重力（U/s²）
+const G = 20; // Debris gravity (U/s²)
 
-/* ---------- 自訂合成 ---------- */
+/* ---------- Custom synthesis ---------- */
 let live = 0;
 const AC = () => { const a = audioContext(); return a.state === 'running' ? a : null; };
 const take = (sec) => { if (live >= 14) return false; live++; setTimeout(() => live--, sec * 1000 + 60); return true; };
@@ -51,7 +51,7 @@ function sweepTone(a, t, f0, f1, dur, peak, type = 'sine') {
   o.start(t);
   o.stop(t + dur + 0.02);
 }
-// 冪律振幅的碎裂顆粒（大量小聲、少數大聲）
+// Crackle grains with power-law amplitudes (many quiet, a few loud)
 function crackle(a, t, n, span, lo, hi, gain) {
   for (let i = 0; i < n; i++) {
     const e = Math.min(1, 0.08 * Math.random() ** -0.9 * 0.35);
@@ -61,8 +61,8 @@ function crackle(a, t, n, span, lo, hi, gain) {
 
 const rgba = (c, a = 1, k = 1) => `rgba(${(c[0] * k) | 0},${(c[1] * k) | 0},${(c[2] * k) | 0},${a})`;
 
-/* ---------- 物品 ---------- */
-// 每件物品：H0/W0（U）、硬度、破裂點、畫法、殘骸
+/* ---------- Items ---------- */
+// Each item: H0/W0 (U), hardness, break point, drawing, remains
 const COLORS = {
   rose: [217, 112, 106],
   amber: [230, 170, 96],
@@ -91,7 +91,7 @@ function makeItem(kind, rng) {
     it.cookies = Array.from({ length: 5 }, () => ({ broken: false, h: 0.25, chips: Array.from({ length: 5 }, () => [rng(), rng()]) }));
   }
   it.h = it.H0;
-  // 預先決定裂痕形狀（區域座標 -1..1）
+  // Fix the crack shape in advance (local coordinates -1..1)
   for (let i = 0; i < 5; i++) {
     const pts = [[rand(-0.3, 0.3), i % 2 ? -1 : 1]];
     for (let k = 0; k < 4; k++) pts.push([pts[k][0] + rand(-0.25, 0.25), pts[k][1] * 0.72 + rand(-0.08, 0.08)]);
@@ -102,7 +102,7 @@ function makeItem(kind, rng) {
 
 export default {
   id: 'hydraulic-press',
-  label: '液壓機',
+  label: 'Hydraulic press',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 42h32M10 42V8h28v34" opacity=".45"/><path d="M24 8v12"/><rect x="13" y="20" width="22" height="5" rx="1.5"/><path d="M15 42c0-6 4-9 9-9s9 3 9 9"/><path d="M11 32l-3-2M37 32l3-2" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -112,19 +112,19 @@ export default {
     let U = 80;
     let cx = 0;
     let baseY = 0;
-    let frame = null; // 靜態機身（離屏）
-    let py = 0; // 壓板下緣（U，相對 baseY 往上為正：gap）
-    const REST = 2.3; // 壓板休息位置的 gap
+    let frame = null; // Static press frame (offscreen)
+    let py = 0; // Bottom edge of the plate (U, positive upward from baseY: the gap)
+    const REST = 2.3; // Gap at the plate's rest position
     let gap = REST;
     let vel = 0;
     let held = false;
     let order = shuffle(KINDS).slice(0, COUNT);
     let idx = 0;
     let item = null;
-    let itemX = 0; // 物品進場的水平位移（U）
+    let itemX = 0; // Horizontal offset of the item as it slides in (U)
     let parts = [];
     let puffs = [];
-    let residue = []; // 壓扁後留在底座上的殘骸
+    let residue = []; // Remains left on the base after crushing
     let phase = 'enter';
     let phaseT = 0;
     let crushedT = 0;
@@ -134,9 +134,9 @@ export default {
     let time = 0;
     const rng = seeded(Math.floor(rand(1, 1e6)));
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     const X = (u) => cx + u * U;
-    const Y = (u) => baseY - u * U; // u 是距離底座頂面的高度
+    const Y = (u) => baseY - u * U; // u is the height above the top of the base
 
     const renderFrame = () => {
       const dpr = v.dpr;
@@ -172,23 +172,23 @@ export default {
         g.stroke();
       };
 
-      // 桌上的影子
+      // Shadow on the table
       g.save();
       g.filter = `blur(${U * 0.18}px)`;
       g.fillStyle = 'rgba(0,0,0,0.55)';
       g.fillRect(X(-2.1), Y(-0.5), U * 4.2, U * 0.22);
       g.restore();
 
-      // 立柱
+      // Columns
       const colW = U * 0.3;
       for (const s of [-1, 1]) steelV(X(s * 1.92) - colW / 2, colW, Y(3.4), Y(0));
-      // 上橫樑與油壓缸
+      // Top crossbeam and hydraulic cylinder
       steelV(X(-0.62), U * 1.24, Y(4.35), Y(3.5));
       g.beginPath();
       g.roundRect(X(-0.72), Y(4.45), U * 1.44, U * 0.16, U * 0.05);
       g.fillStyle = '#3a3b3d';
       g.fill();
-      // 油管
+      // Hydraulic hose
       g.strokeStyle = '#26272a';
       g.lineWidth = U * 0.09;
       g.lineCap = 'round';
@@ -200,16 +200,16 @@ export default {
       g.lineWidth = U * 0.025;
       g.stroke();
       paint(X(-2.2), Y(3.62), U * 4.4, U * 0.5, U * 0.06);
-      // 螺帽
+      // Nuts
       for (const s of [-1, 1]) {
         g.beginPath();
         g.roundRect(X(s * 1.92) - U * 0.24, Y(3.68), U * 0.48, U * 0.12, U * 0.03);
         g.fillStyle = '#4a4c4f';
         g.fill();
       }
-      // 底座
+      // Base
       paint(X(-2.2), Y(0), U * 4.4, U * 0.62, U * 0.06);
-      // 底座頂面的鋼板
+      // Steel plate on top of the base
       g.beginPath();
       g.roundRect(X(-1.75), Y(0.06), U * 3.5, U * 0.1, U * 0.02);
       const pl = g.createLinearGradient(0, Y(0.06), 0, Y(-0.04));
@@ -242,7 +242,7 @@ export default {
       removeHint = api.hint({ x: X(0), y: Y(item.H0 + 0.45) });
     };
 
-    /* ---------- 聲音：持續的液壓、吱嘎 ---------- */
+    /* ---------- Sound: continuous hydraulics, creaking ---------- */
     let snd = null;
     const startSound = () => {
       if (snd) return;
@@ -265,7 +265,7 @@ export default {
       o1.connect(lp);
       o2.connect(g2).connect(lp);
       lp.connect(hum).connect(out);
-      // 受壓吱嘎：雜訊進窄帶通，頻率慢慢掃
+      // Creak under pressure: noise through a narrow bandpass whose frequency slowly sweeps
       const ns = a.createBufferSource();
       ns.buffer = white(a);
       ns.loop = true;
@@ -276,7 +276,7 @@ export default {
       const creak = a.createGain();
       creak.gain.value = 0;
       ns.connect(bp).connect(creak).connect(out);
-      // 油流的細微嘶聲
+      // Faint hiss of flowing oil
       const bp2 = a.createBiquadFilter();
       bp2.type = 'bandpass';
       bp2.frequency.value = 900;
@@ -305,12 +305,12 @@ export default {
       api.haptic(kind === 'balloon' ? [30, 20, 15] : 26);
       if (!a || !take(0.5)) return;
       const t = a.currentTime;
-      // 寬頻脈衝 + 120→40Hz 的重擊
+      // Broadband pulse + 120→40Hz thump
       grain(a, t, 'lowpass', kind === 'jelly' ? 1800 : 9000, 0.7, kind === 'jelly' ? 0.5 : 0.95, kind === 'balloon' ? 0.05 : 0.035, 0.001);
       grain(a, t, 'highpass', 2500, 0.7, kind === 'balloon' ? 0.6 : 0.3, 0.012, 0.0005);
       sweepTone(a, t, 120, 40, 0.32, 0.85);
       if (kind === 'jelly' || kind === 'egg') {
-        // 濕濕的擠出聲：帶通往下掃
+        // Wet squeezing sound: bandpass sweeping down
         const s = a.createBufferSource();
         s.buffer = white(a);
         const f = a.createBiquadFilter();
@@ -354,7 +354,7 @@ export default {
       grain(a, t, 'lowpass', 400, 0.7, gain * 0.4, 0.05);
     };
 
-    /* ---------- 碎片 ---------- */
+    /* ---------- Debris ---------- */
     const spawn = (n, f) => {
       if (reducedMotion) n = Math.ceil(n * 0.6);
       for (let i = 0; i < n; i++) parts.push(f(i));
@@ -374,7 +374,7 @@ export default {
           const s = side();
           return { kind: 'shard', x: s * w * rand(0.5, 1), y: hy + rand(-0.3, 0.3) * hy, vx: s * rand(2, 5.5), vy: rand(-1, 5), w: rand(0.12, 0.3), h: rand(0.06, 0.14), rot: rand(0, 6), vr: rand(-14, 14), c: Math.random() < 0.6 ? it.col : it.col2 };
         });
-        // 球裡面的彩色小珠子噴出來
+        // Colored beads burst out of the ball
         const beads = [COLORS.rose, COLORS.amber, COLORS.sage, COLORS.sky, COLORS.plum, COLORS.yellow];
         spawn(40, (i) => {
           const s = side();
@@ -386,7 +386,7 @@ export default {
           const s = side();
           return { kind: 'shred', x: s * w * rand(0.2, 0.9), y: hy + rand(-0.4, 0.4) * hy, vx: s * rand(2, 5), vy: rand(1, 6), w: rand(0.25, 0.5), h: rand(0.06, 0.1), rot: rand(0, 6), vr: rand(-18, 18), c: it.col };
         });
-        // 氣球裡的彩色紙花
+        // Colored confetti from the balloon
         const cf = [COLORS.amber, COLORS.sage, COLORS.sky, COLORS.plum, [240, 232, 214], COLORS.yellow];
         spawn(46, (i) => ({ kind: 'confetti', x: rand(-w, w), y: hy * rand(0.3, 1.6), vx: rand(-5, 5), vy: rand(2, 8), w: rand(0.07, 0.11), h: rand(0.045, 0.07), rot: rand(0, 6), vr: rand(-12, 12), c: cf[i % cf.length], ph: rand(0, 6) }));
         residue.push({ kind: 'skin', c: it.col, c2: it.col, w: 1.1, h0: 0.1 });
@@ -414,7 +414,7 @@ export default {
       }
     };
 
-    // 物品在高度 h 時的寬度（U）
+    // Item width at height h (U)
     const width = (it, h) => {
       const c = clamp(1 - h / it.H0, 0, 1);
       if (it.kind === 'balloon') return it.W0 * (1 + 1.25 * c + 1.1 * c * c);
@@ -424,7 +424,7 @@ export default {
       return it.W0;
     };
 
-    /* ---------- 回合 ---------- */
+    /* ---------- Rounds ---------- */
     const nextItem = () => {
       item = makeItem(order[idx], rng);
       itemX = -3.4;
@@ -432,11 +432,11 @@ export default {
       phaseT = 0;
     };
 
-    /* ---------- 指標 ---------- */
+    /* ---------- Pointer ---------- */
     const offPointer = onPointer(v.canvas, {
       down() {
         held = true;
-        pressUntil = time + 0.2; // 點一下也算按住一小段
+        pressUntil = time + 0.2; // A single tap also counts as a short hold
         removeHint?.();
         removeHint = null;
         startSound();
@@ -446,7 +446,7 @@ export default {
       },
     });
 
-    /* ---------- 物理更新 ---------- */
+    /* ---------- Physics update ---------- */
     const itemTop = (it) => {
       if (it.burst) return residueTop();
       if (it.kind === 'cookies') return it.cookies.reduce((s, c) => s + c.h, 0);
@@ -491,7 +491,7 @@ export default {
           c = 1 - gap / it.H0;
           load = clamp(c / it.burstAt, 0, 1);
         }
-        // 放開後液壓閥先停一下再慢慢回升，連點也能一點一點壓下去
+        // After release, the hydraulic valve pauses, then the plate slowly rises, so repeated taps press down bit by bit
         const on = held || time < pressUntil;
         if (on) releasedAt = time;
         const target = on ? (it.burst ? V_DOWN * 3 : V_DOWN * (1 - 0.86 * it.stiff * load)) : time - releasedAt < 0.3 ? 0 : -V_UP;
@@ -499,11 +499,11 @@ export default {
         gap -= vel * dt;
         gap = clamp(gap, floorGap(), REST);
         if (gap >= REST) vel = Math.min(vel, 0);
-        // 壓板移動之後才判斷有沒有壓到
+        // Check for contact only after the plate moves
         contact = gap <= top + 0.002;
         if (!it.burst && contact) c = 1 - gap / it.H0;
 
-        // 物品受壓
+        // Item under pressure
         if (!it.burst) {
           if (it.kind === 'cookies') {
             const stack = it.cookies.reduce((s, q) => s + q.h, 0);
@@ -566,23 +566,23 @@ export default {
               if (a && take(0.05)) crackle(a, a.currentTime, 2, 0.02, 2000, 5000, 0.5 * load);
             }
           } else {
-            // 彈回：彈簧
+            // Rebound: spring
             const rest = it.elastic ? it.H0 : it.H0 * (1 - it.maxC * 0.5);
             it.vh += ((rest - it.h) * 160 - it.vh * (it.kind === 'jelly' ? 5 : 11)) * dt;
             it.h += it.vh * dt;
             if (it.h > gap) {
-              // 壓板還在上升，物品跟著鼓回來，但不能比壓板快
+              // The plate is still rising; the item swells back with it but can't move faster than the plate
               it.h = gap;
               it.vh = Math.min(it.vh, Math.max(0, -vel));
             }
           }
         }
-        // 果凍與氣球的側邊晃動
+        // Side wobble for the jelly and the balloon
         it.vw += (-it.wob * 220 - it.vw * 7) * dt;
         it.wob += it.vw * dt;
         if (contact && on && !it.burst) it.vw += rand(-0.6, 0.6) * load;
 
-        // 殘骸被壓扁
+        // Remains get flattened
         for (const r of residue) r.h = Math.min(r.h0, gap);
 
         if (it.burst && gap <= floorGap() + 0.003) {
@@ -609,7 +609,7 @@ export default {
         gap = Math.min(REST, gap - vel * dt);
         for (const r of residue) r.h = Math.min(r.h0 * 0.6, r.h ?? r.h0);
         if (phase === 'lift' && phaseT > 0.85) {
-          // 抬起來欣賞一下，再把殘骸往右推走
+          // Lift the plate and let the result show for a moment, then push the remains off to the right
           const k = (phaseT - 0.85) / 0.45;
           sweepX = 4.6 * k * k;
           if (k >= 1) {
@@ -621,12 +621,12 @@ export default {
         }
       }
 
-      // 碎片
+      // Debris
       const plateHW = 1.78;
       for (const p of parts) {
         if (p.rest) continue;
         if (p.kind === 'confetti') {
-          // 紙花：空氣阻力大、左右飄
+          // Confetti: high air drag, drifts side to side
           p.vx *= Math.exp(-2.2 * dt);
           p.vy = Math.max(p.vy - G * 0.35 * dt, -1.1);
           p.x += Math.sin(time * 5 + p.ph) * 0.4 * dt;
@@ -656,7 +656,7 @@ export default {
         }
         if (Math.abs(p.x) > 12) p.rest = true;
       }
-      // 壓板壓過的碎片被壓扁
+      // Debris under the plate gets flattened
       for (const p of parts) {
         if (Math.abs(p.x) < plateHW && Math.abs(p.x) < 2.15) {
           const r = p.kind === 'crumb' || p.kind === 'bead' ? p.w / 2 : Math.min(p.w, p.h) / 2;
@@ -671,7 +671,7 @@ export default {
       puffs = puffs.filter((f) => f.t < 0.6);
       shake = Math.max(0, shake - dt * 4);
 
-      // 持續聲音
+      // Continuous sound
       if (snd) {
         const t = snd.a.currentTime;
         const moving = clamp(Math.abs(vel) / V_DOWN, 0, 1);
@@ -688,7 +688,7 @@ export default {
     };
     let sweepX = 0;
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const crackPath = (it, sx, sy, ox, oy) => {
       ctx.beginPath();
       for (const pts of it.crack) {
@@ -704,14 +704,14 @@ export default {
       const y0 = Y(h);
       const c = clamp(1 - h / it.H0, 0, 1);
       ctx.save();
-      // 底部陰影
+      // Shadow at the bottom
       ctx.beginPath();
       ctx.ellipse(X(ox), Y(0) - 1, w * 0.52, U * 0.06, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fill();
 
       if (it.kind === 'ball' || it.kind === 'balloon' || it.kind === 'egg') {
-        // 橢圓角的圓角矩形：沒壓時是橢圓，越壓上下接觸面越平
+        // Rounded rectangle with elliptical corners: an ellipse when unpressed; the top and bottom contact faces flatten the more it is pressed
         const r = clamp((w / 2) * (1 - 1.15 * c), Math.min(hp / 2, w / 2) * 0.75, w / 2);
         ctx.beginPath();
         ctx.roundRect(x0, y0, w, hp, [{ x: r, y: hp / 2 }]);
@@ -723,7 +723,7 @@ export default {
           gr.addColorStop(1, rgba(it.col, 1, 0.72));
           ctx.fillStyle = gr;
           ctx.fillRect(x0, y0, w, hp);
-          // 赤道的彩色條紋
+          // Colored stripe around the equator
           const sh = hp * 0.22;
           ctx.fillStyle = rgba(it.col2);
           ctx.beginPath();
@@ -747,7 +747,7 @@ export default {
           gr.addColorStop(1, '#c8bca4');
           ctx.fillStyle = gr;
           ctx.fillRect(x0, y0, w, hp);
-          // 裂開處透出蛋黃
+          // Yolk shows through the crack
           if (it.maxC > 0.2) {
             const k = clamp((it.maxC - 0.2) / 0.22, 0, 1);
             ctx.strokeStyle = `rgba(150,120,70,${0.6 * k})`;
@@ -761,7 +761,7 @@ export default {
             ctx.fillRect(x0, y0, w, hp);
           }
         }
-        // 光影
+        // Lighting
         const sh = ctx.createRadialGradient(x0 + w * 0.32, y0 + hp * 0.28, 0, x0 + w * 0.5, y0 + hp * 0.5, Math.max(w, hp) * 0.7);
         sh.addColorStop(0, 'rgba(255,255,255,0.3)');
         sh.addColorStop(0.4, 'rgba(255,255,255,0)');
@@ -773,13 +773,13 @@ export default {
         ctx.ellipse(x0 + w * 0.3, y0 + hp * 0.26, w * 0.12, hp * 0.07, -0.5, 0, Math.PI * 2);
         ctx.fillStyle = it.kind === 'balloon' ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.45)';
         ctx.fill();
-        // 壓板接觸處的暗線
+        // Dark line where the plate touches
         if (c > 0.02) {
           ctx.fillStyle = 'rgba(0,0,0,0.25)';
           ctx.fillRect(x0 + r * 0.6, y0, w - r * 1.2, 1.5);
         }
         if (it.kind === 'balloon') {
-          // 打結處
+          // The knot
           const kx = x0 + w;
           const ky = y0 + hp / 2;
           ctx.beginPath();
@@ -797,7 +797,7 @@ export default {
           ctx.stroke();
         }
       } else if (it.kind === 'jelly') {
-        // 四層透明果凍的圓頂塔
+        // Domed tower of four clear jelly layers
         const topW = w * 0.7;
         const wb = it.wob * U * 0.08;
         ctx.beginPath();
@@ -867,7 +867,7 @@ export default {
           };
           body(0, 1 - tipK, rgba(s.c));
           body(0.12, 0.82 - tipK, rgba(s.c, 1, 1.18));
-          // 紙捲上的兩條細線
+          // Two thin lines on the paper roll
           ctx.fillStyle = rgba(s.c, 0.9, 0.55);
           for (const t of [0.2, 0.74 - tipK]) {
             const x = bx + bow * 4 * t * (1 - t);
@@ -884,7 +884,7 @@ export default {
             ctx.fillStyle = rgba(s.c, 1, 0.9);
             ctx.fill();
           }
-          // 圓柱的光
+          // Highlight on the cylinder
           const gr = ctx.createLinearGradient(bx - sw / 2, 0, bx + sw / 2, 0);
           gr.addColorStop(0, 'rgba(0,0,0,0.3)');
           gr.addColorStop(0.35, 'rgba(255,255,255,0.22)');
@@ -919,7 +919,7 @@ export default {
             ctx.fillStyle = 'rgba(255,236,200,0.25)';
             ctx.fillRect(X(ox) - cw * 0.4, yb - ch + 1, cw * 0.8, 1.5);
           } else {
-            // 碎掉的那片：一排大小不一的碎塊
+            // The broken piece: a row of fragments of different sizes
             const cw = it.W0 * U * 1.1;
             for (let k = 0; k < 11; k++) {
               const r = ch * (0.55 + 0.35 * Math.abs(Math.sin(k * 2.7 + q.chips[0][0] * 9)));
@@ -1048,7 +1048,7 @@ export default {
     const drawPlate = () => {
       const yb = Y(gap);
       const th = U * 0.36;
-      // 活塞桿
+      // Piston rod
       const rodTop = Y(3.5);
       const rw = U * 0.5;
       const gr = ctx.createLinearGradient(X(-0.25), 0, X(0.25), 0);
@@ -1061,7 +1061,7 @@ export default {
       ctx.fillRect(X(0) - rw / 2, rodTop, rw, yb - th - rodTop);
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.fillRect(X(0) - rw / 2, rodTop, rw, U * 0.05);
-      // 導套與壓板
+      // Guide sleeve and plate
       for (const s of [-1, 1]) {
         ctx.beginPath();
         ctx.roundRect(X(s * 1.92) - U * 0.27, yb - th - U * 0.06, U * 0.54, th + U * 0.12, U * 0.05);
@@ -1079,7 +1079,7 @@ export default {
       pg.addColorStop(1, '#a7abb0');
       ctx.fillStyle = pg;
       ctx.fill();
-      // 前緣的警示斜紋
+      // Warning stripes on the front edge
       ctx.save();
       ctx.beginPath();
       ctx.rect(X(-1.6), yb - th * 0.62, U * 3.2, th * 0.32);

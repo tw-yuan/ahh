@@ -1,18 +1,18 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 掰巧克力：沿溝槽點一下或劃過去，「啪」一聲斷開，斷面露出酥脆的開心果絲內餡，掉下細碎的酥屑。
-// 每一格都掰開就完成。按住格子中間可以把那塊拖著走；點格子中間會從最近的溝槽掰開。
-// 座標：世界單位 1 = 一格。巧克力塊的位置指頂面；斜投影 D 是頂面到桌面的位移（巧克力厚度）。
+// Snapping chocolate: tap or swipe along a groove and the bar snaps apart, showing a crunchy filling of pistachio and crispy pastry shreds at the break and dropping fine crumbs.
+// The game finishes once every square is broken off. Press and hold the middle of a square to drag that piece around; tapping the middle of a square snaps it along the nearest groove.
+// Coordinates: 1 world unit = one square. A piece's position refers to its top face; the oblique projection offset D runs from the top face down to the table (the chocolate's thickness).
 
 const TOP = 76;
 const BOTTOM = 28;
 const D = { x: 0.15, y: 0.33 };
-const GAP = { x: 0.34, y: 0.42 }; // 全部掰開後格子之間的間距
-const FR = 7; // 滑動摩擦
-const U = 120; // 頂面材質每格像素
+const GAP = { x: 0.34, y: 0.42 }; // Spacing between squares once everything is broken apart
+const FR = 7; // Sliding friction
+const U = 120; // Top-face texture pixels per square
 const P = 10;
-const GROOVE = 0.22; // 點在溝槽附近多近算數
-const TU = 100; // 斷面材質每格像素
+const GROOVE = 0.22; // How close to a groove a tap must land to count
+const TU = 100; // Break-face texture pixels per square
 const SW = 720;
 const SH = 80;
 
@@ -30,17 +30,17 @@ const vn1 = (s, x) => {
 };
 
 const SKINS = [
-  { // 黑巧克力
+  { // Dark chocolate
     valley: '#1b0f09', bt: '#6c4431', bl: '#5a3828', bb: '#23130b', br: '#2d1910', p0: '#53321f', p1: '#3d2416',
     shell: '#3b2318', matte: '#4c2f21', side0: '#4a2b1c', side1: '#22130b', dust: 'rgba(160,112,80,',
   },
-  { // 牛奶巧克力
+  { // Milk chocolate
     valley: '#2a170c', bt: '#8f5d3f', bl: '#7a4e34', bb: '#3a2214', br: '#45291a', p0: '#714428', p1: '#5a341f',
     shell: '#5b3824', matte: '#6c4630', side0: '#66402a', side1: '#341e12', dust: 'rgba(190,140,100,',
   },
 ];
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -91,7 +91,7 @@ const powerLaw = (min = 0.05) => {
 
 export default {
   id: 'choco-snap',
-  label: '掰巧克力',
+  label: 'Snapping chocolate',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7h20v16H8zM18 7v16M8 15h20" /><path d="M21 28h20v14H21z"/><path d="M31 28v14" opacity=".55"/><path d="M21 33l3-1.5 3 1.5 3-1.5 3 1.5 3-1.5 3 1.5" opacity=".55"/></svg>`,
 
   mount(stage, api) {
@@ -106,9 +106,9 @@ export default {
     const WW = COLS + (COLS - 1) * GAP.x + 0.5;
     const WH = ROWS + (ROWS - 1) * GAP.y + D.y + 0.4;
 
-    /* ---------- 材質 ---------- */
+    /* ---------- Textures ---------- */
 
-    // 頂面：一格一格凸起的模具形狀、光澤、邊緣的可可粉
+    // Top face: raised molded squares, gloss, cocoa dust along the edges
     const bar = document.createElement('canvas');
     bar.width = COLS * U + P * 2;
     bar.height = ROWS * U + P * 2;
@@ -143,7 +143,7 @@ export default {
           g.beginPath();
           g.roundRect(x0 + b, y0 + b, U - 2 * b, U - 2 * b, U * 0.03);
           g.fill();
-          // 壓印：一顆內凹的菱形
+          // Imprint: a recessed diamond
           const cx = x0 + U / 2;
           const cy = y0 + U / 2;
           const r = U * 0.17;
@@ -162,12 +162,12 @@ export default {
           dia(0, 0);
           g.strokeStyle = 'rgba(10,4,2,0.4)';
           g.stroke();
-          // 斜面上的高光
+          // Highlights on the bevels
           g.fillStyle = 'rgba(255,235,215,0.12)';
           g.fillRect(x0 + b * 0.9, y0 + e * 2, U * 0.4, U * 0.03);
         }
       }
-      // 光澤：一道斜的柔光
+      // Gloss: a soft diagonal sheen
       const gl = g.createLinearGradient(0, 0, COLS * U, ROWS * U);
       gl.addColorStop(0, 'rgba(255,240,225,0.0)');
       gl.addColorStop(0.28, 'rgba(255,240,225,0.03)');
@@ -178,7 +178,7 @@ export default {
       gl.addColorStop(1, 'rgba(255,240,225,0.0)');
       g.fillStyle = gl;
       g.fillRect(0, 0, COLS * U, ROWS * U);
-      // 可可粉：越靠近外緣越多
+      // Cocoa dust: more of it toward the outer edge
       for (let n = 0; n < 2600; n++) {
         const x = Math.random() * COLS * U;
         const y = Math.random() * ROWS * U;
@@ -189,7 +189,7 @@ export default {
       }
     }
 
-    // 斷面：上下兩層巧克力殼，中間是開心果醬拌金黃酥絲
+    // Break face: chocolate shell layers on top and bottom, with pistachio cream and golden crispy shreds in between
     const sec = document.createElement('canvas');
     sec.width = SW;
     sec.height = SH;
@@ -228,13 +228,13 @@ export default {
         g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + rand(-3, 3), y + Math.sin(a) * l * 0.5 + rand(-3, 3), x + Math.cos(a) * l, y + Math.sin(a) * l);
         g.stroke();
       }
-      // 酥脆的小孔
+      // Small crunchy air pockets
       for (let n = 0; n < 260; n++) {
         g.fillStyle = 'rgba(40,30,8,0.45)';
         g.fillRect(Math.random() * SW, rand(SH * 0.22, SH * 0.84), rand(1, 2.5), rand(1, 2));
       }
       g.restore();
-      // 殼的斷面：霧面顆粒
+      // Shell break face: matte grain
       for (let n = 0; n < 1600; n++) {
         const x = Math.random() * SW;
         const y = Math.random() * SH;
@@ -246,7 +246,7 @@ export default {
       g.fillRect(0, 0, SW, 1.5);
     }
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     let S = 60;
     let X0 = 0;
@@ -268,7 +268,7 @@ export default {
       table.width = Math.round(v.w * v.dpr);
       table.height = Math.round(v.h * v.dpr);
       tctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-      // 烘焙紙
+      // Baking paper
       const [ax, ay] = toScreen(bounds.x0 - 0.08, bounds.y0 - 0.08);
       const [bx, by] = toScreen(bounds.x1 + 0.08, bounds.y1 + 0.08);
       tctx.save();
@@ -308,7 +308,7 @@ export default {
       const aw = v.w - m * 2;
       const ah = v.h - TOP - BOTTOM - m;
       S = Math.min(aw / WW, ah / WH, 122);
-      // 烘焙紙置中在可用範圍裡；巧克力（含厚度）不能超出紙
+      // Center the baking paper in the available area; the chocolate (including its thickness) must stay on the paper
       const hw = Math.min(aw / S / 2, WW / 2 + 0.5) - 0.08;
       const hh = Math.min(ah / S / 2, WH / 2 + 0.4) - 0.08;
       bounds = { x0: D.x / 2 - hw, x1: D.x / 2 + hw, y0: D.y / 2 - hh, y1: D.y / 2 + hh };
@@ -319,7 +319,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
 
     const pieces = [
       { c0: 0, c1: COLS, r0: 0, r1: ROWS, x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0, z: 0, vz: 0, held: false, wob: 0, free: false },
@@ -353,7 +353,7 @@ export default {
     const screenToWorld = (sx, sy) => [(sx - X0) / S, (sy - Y0) / S];
     const lift = (p) => (p.held ? 0.08 : 0) + p.z * 0.25;
 
-    // 斷口的鋸齒：沿著同一條溝槽是連續的，兩塊斷面剛好咬合
+    // Jagged break edges: continuous along the same groove, so the two broken faces fit together exactly
     const jag = (key, s) => (vn1(seed + key, s * 7) - 0.5) * 0.07 + (vn1(seed + key + 31, s * 19) - 0.5) * 0.025;
 
     const showHint = () => {
@@ -369,7 +369,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     const snapSound = (len) => {
@@ -377,16 +377,16 @@ export default {
       noiseBuffer(ac);
       const t = ac.currentTime + 0.003;
       const k = clamp((len - 1) / 4, 0, 1);
-      // 乾淨俐落的寬頻 click
+      // Clean, crisp broadband click
       grain(ac, t, 'highpass', 1600, 0.7, 1.0, 0.0035);
       grain(ac, t, 'bandpass', rand(3500, 5000), 1.2, 0.5, 0.006);
-      // 300–600Hz 的身體
+      // 300–600 Hz body
       grain(ac, t, 'lowpass', lerp(600, 320, k) * rand(0.9, 1.1), 1.4, 0.95, 0.055);
       const f = lerp(560, 360, k) * rand(0.92, 1.08);
       mode(ac, t, f, 0.32, 0.012);
       mode(ac, t, f * 2.37, 0.14, 0.006);
       mode(ac, t, f * 4.1, 0.07, 0.003);
-      // 內餡碎裂：高密度顆粒，能量很快衰減
+      // Filling crunch: dense grains whose energy decays quickly
       let tt = t + 0.004;
       let E = 1;
       const n = 22 + len * 5;
@@ -403,7 +403,7 @@ export default {
       for (let i = 0; i < Math.min(n, 4); i++) grain(ac, t + Math.random() * 0.03, 'bandpass', rand(3000, 8000), 4, powerLaw() * 0.22, 0.004);
     };
 
-    /* ---------- 掰開 ---------- */
+    /* ---------- Snapping ---------- */
 
     const spawnCrumbs = (p, dir, line, nWorld) => {
       const along = dir === 'c' ? [p.r0, p.r1] : [p.c0, p.c1];
@@ -421,7 +421,7 @@ export default {
           vx: nWorld[0] * side * sp + rand(-0.3, 0.3),
           vy: nWorld[1] * side * sp + rand(-0.3, 0.3),
           vh: rand(1.5, 4.5),
-          kind: kind < 0.42 ? 0 : kind < 0.82 ? 1 : 2, // 巧克力碎片 / 酥絲 / 開心果
+          kind: kind < 0.42 ? 0 : kind < 0.82 ? 1 : 2, // chocolate chip / crispy shred / pistachio
           size: rand(0.02, 0.055),
           rot: rand(0, Math.PI),
           col: (Math.random() * 4) | 0,
@@ -481,7 +481,7 @@ export default {
       }
     };
 
-    // 點在哪一塊、離哪條溝槽多近
+    // Which piece was tapped, and how close the tap is to which groove
     const pick = (sx, sy) => {
       const [wx, wy] = screenToWorld(sx, sy);
       for (let i = pieces.length - 1; i >= 0; i--) {
@@ -503,7 +503,7 @@ export default {
       return null;
     };
 
-    // 劃過溝槽：前後兩點在溝槽兩側就掰開
+    // Swiping across a groove: snap when two consecutive points land on opposite sides of it
     const sweep = (ax, ay, bx, by) => {
       const [aw0, aw1] = screenToWorld(ax, ay);
       const [bw0, bw1] = screenToWorld(bx, by);
@@ -532,7 +532,7 @@ export default {
       }
     };
 
-    // 拖著一格往外拉：抓住的那一格和其他部分之間的溝槽斷開
+    // Dragging a square outward: the grooves between the held square and the rest break
     const pullApart = (st, pt) => {
       const p = st.piece;
       const [ax, ay] = screenToWorld(st.x0, st.y0);
@@ -581,7 +581,7 @@ export default {
           snap(hit.p, hit.best.dir, hit.best.line);
           st.hit = null;
         } else if (hit && !hit.p.held) {
-          // 按住格子中間：拿起來
+          // Holding the middle of a square: pick it up
           const [wx, wy] = screenToWorld(pt.x, pt.y);
           st.piece = hit.p;
           st.off = [hit.p.x - wx, hit.p.y - wy];
@@ -638,7 +638,7 @@ export default {
         p.vy = clamp(p.vy, -4, 4);
         const moved = Math.hypot(pt.x - st.x0, pt.y - st.y0);
         if (moved < 10 && performance.now() - st.t0 < 400) {
-          // 點一下格子中間：從最近的溝槽掰開；只剩一格就晃一下
+          // Tapping the middle of a square: snap along the nearest groove; a lone square just wobbles
           const hit = pick(pt.x, pt.y);
           if (hit && hit.p === p && hit.best) snap(p, hit.best.dir, hit.best.line);
           else {
@@ -653,7 +653,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     function drawCrumb(g, c, x, y) {
       const s = c.size * S;
@@ -682,7 +682,7 @@ export default {
       g.restore();
     }
 
-    // 頂面輪廓（格子座標），斷開的邊沿用鋸齒
+    // Top-face outline (grid coordinates), with jagged broken edges
     const outline = (p) => {
       const pts = [];
       const brokenT = p.r0 > 0;
@@ -745,13 +745,13 @@ export default {
       const { pts, sides } = outline(p);
       ctx.save();
       frame(p);
-      // 斜投影的位移換到這塊的局部座標
+      // Convert the oblique projection offset to this piece's local coordinates
       const c = cos(-(p.a));
       const s = sin(-(p.a));
       const dx = c * D.x - s * D.y;
       const dy = s * D.x + c * D.y;
       const normals = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-      // 每一邊在 pts 裡的範圍
+      // Index range of each side within pts
       let idx = 0;
       const ranges = sides.map(([k, broken]) => {
         const len = k % 2 === 0 ? p.c1 - p.c0 : p.r1 - p.r0;
@@ -770,7 +770,7 @@ export default {
         top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
         for (let i = top.length - 1; i >= 0; i--) ctx.lineTo(top[i][0] + dx, top[i][1] + dy);
         ctx.closePath();
-        // 光從左上來：越朝右下的面越暗
+        // Light comes from the top left: faces turned toward the bottom right are darker
         const ang = p.a + wobOf(p);
         const wx = nx * Math.cos(ang) - ny * Math.sin(ang);
         const wy = nx * Math.sin(ang) + ny * Math.cos(ang);
@@ -803,13 +803,13 @@ export default {
           ctx.fill();
         }
       }
-      // 頂面
+      // Top face
       pathOf(pts);
       ctx.save();
       ctx.clip();
       ctx.drawImage(bar, -P / U, -P / U, bar.width / U, bar.height / U);
       ctx.restore();
-      // 斷口邊緣一條霧面的亮線
+      // A matte highlight along broken edges
       ctx.lineWidth = 1.2 / S;
       for (const [k, broken] of sides) {
         if (!broken) continue;
@@ -857,7 +857,7 @@ export default {
       ctx.restore();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       let busy = dirty;
@@ -865,7 +865,7 @@ export default {
 
       for (const p of pieces) {
         if (!p.held && !p.free) {
-          // 沒被拖過的塊慢慢滑到攤開的格線位置，排得整齊
+          // Pieces that haven't been dragged slowly slide into their spread-out grid positions, lining up neatly
           const [cu, cv] = center(p);
           const tx = (cu - COLS / 2) * (1 + GAP.x);
           const ty = (cv - ROWS / 2) * (1 + GAP.y);
@@ -906,7 +906,7 @@ export default {
         }
       }
 
-      // 互相推開（含斜投影的厚度），並留在烘焙紙上
+      // Push pieces apart (including their projected thickness) and keep them on the baking paper
       for (let it = 0; it < 3; it++) {
         for (let i = 0; i < pieces.length; i++) {
           const A = pieces[i];
@@ -943,7 +943,7 @@ export default {
         if (b[3] > bounds.y1) { p.y -= b[3] - bounds.y1; p.vy = -Math.abs(p.vy) * 0.3; }
       }
 
-      // 酥屑
+      // Crumbs
       let landed = 0;
       for (let i = crumbs.length - 1; i >= 0; i--) {
         const c = crumbs[i];
@@ -994,7 +994,7 @@ export default {
       }
     });
 
-    // 世界座標的外框（頂面 + 往下的厚度）
+    // Bounding box in world coordinates (top face + thickness below it)
     function box(p) {
       const w = (p.c1 - p.c0) / 2;
       const h = (p.r1 - p.r0) / 2;

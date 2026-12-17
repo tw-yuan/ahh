@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 拼豆：洞洞板上有淡淡的像素圖案，點或掃過去豆子就落進格子、顏色自動對。
-// 放滿之後出現熨斗，拖著熨斗燙過整面，豆子熔在一起、變亮、邊緣變圓。
+// Fuse beads: a pegboard shows a faint pixel pattern. Tap or sweep across it and beads drop into the cells in the right colors.
+// Once the board is full, an iron appears. Drag it over the whole board and the beads melt together, brighten, and round off at the edges.
 
 const TOP = 76;
 const BOTTOM = 24;
-const LEVELS = 8; // 熔合程度分幾階預先畫好
+const LEVELS = 8; // Number of fusing stages drawn in advance
 
-/* ---------- 圖案（每局隨機一個） ---------- */
+/* ---------- Patterns (one picked at random each round) ---------- */
 
-// 14×14 的原創像素圖：回傳每格的色號（0 = 底色）
+// Original 14×14 pixel art: returns the color index of each cell (0 = background)
 const N = 14;
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const outline = (mask, inner, edge) => (i, j) => {
@@ -18,7 +18,7 @@ const outline = (mask, inner, edge) => (i, j) => {
   return out ? edge : inner;
 };
 const DESIGNS = [
-  // 愛心
+  // Heart
   {
     pal: ['#efe6d6', '#d9545a', '#a3343d', '#f7c4c0'].map(hex),
     f(i, j) {
@@ -32,7 +32,7 @@ const DESIGNS = [
       return k ?? 0;
     },
   },
-  // 蘑菇
+  // Mushroom
   {
     pal: ['#e7eef0', '#d0473f', '#f5efe2', '#6a3a2c', '#e9d6b4'].map(hex),
     f(i, j) {
@@ -48,7 +48,7 @@ const DESIGNS = [
       return 4;
     },
   },
-  // 星星
+  // Star
   {
     pal: ['#2f3e5c', '#f2c94c', '#d98a2b', '#fff1b8'].map(hex),
     f(i, j) {
@@ -73,7 +73,7 @@ const DESIGNS = [
       return k ?? 0;
     },
   },
-  // 小屋
+  // Cottage
   {
     pal: ['#cfe3e6', '#b9533f', '#f1e3c4', '#7a4a30', '#8fc2d8', '#6e9a58'].map(hex),
     f(i, j) {
@@ -88,7 +88,7 @@ const DESIGNS = [
       return 0;
     },
   },
-  // 浪花
+  // Wave
   {
     pal: ['#f3e7cf', '#3f7fa8', '#244e73', '#f7f4ec', '#f0b34a', '#8cc0d6'].map(hex),
     f(i, j) {
@@ -100,7 +100,7 @@ const DESIGNS = [
       return 0;
     },
   },
-  // 櫻桃
+  // Cherries
   {
     pal: ['#f1e8f0', '#d23f4f', '#8c2234', '#5e8f3e', '#f6b3b6'].map(hex),
     f(i, j) {
@@ -110,7 +110,7 @@ const DESIGNS = [
         if ((i === 3 && j === 9) || (i === 8 && j === 9)) return 4;
         return 1;
       }
-      // 梗
+      // Stem
       const s1 = Math.abs(i - (4.3 + (7 - 4.3) * (1 - (j - 2) / 5))) < 0.75 && j >= 2 && j <= 7;
       const s2 = Math.abs(i - (9.3 - (9.3 - 7) * (1 - (j - 2) / 6))) < 0.75 && j >= 2 && j <= 8;
       if (s1 || s2) return 3;
@@ -125,7 +125,7 @@ const css = (c, k = 0, a = 1) => {
   return `rgba(${t.map((x) => Math.round(x)).join(',')},${a})`;
 };
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -171,7 +171,7 @@ function noise(a, t, type, freq, q, peak, attack, decay) {
   s.start(t, Math.random() * 0.8);
   s.stop(t + attack + decay + 0.03);
 }
-// 豆子落進格子：2–4kHz 的短正弦 + 塑膠小喀
+// A bead dropping into a cell: a short 2–4 kHz sine plus a small plastic click
 function beadSound(g = 1) {
   const a = AC();
   if (!a || !voice(50)) return;
@@ -195,7 +195,7 @@ function ironLand() {
   noise(a, t, 'lowpass', 900, 0.7, 0.25, 0.001, 0.04);
   noise(a, t, 'bandpass', 2600, 3, 0.08, 0.0005, 0.01);
 }
-// 熨斗的低頻嗡：開著就有，壓在板上時大一點
+// Low hum of the iron: always on, a bit louder while pressed on the board
 function makeHum() {
   const a = AC();
   if (!a) return null;
@@ -235,7 +235,7 @@ function makeHum() {
 
 export default {
   id: 'fuse-beads',
-  label: '拼豆',
+  label: 'Fuse beads',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="11" r="2.6"/><circle cx="17" cy="11" r="2.6"/><circle cx="31" cy="11" r="2.6"/><circle cx="38" cy="11" r="2.6"/><circle cx="10" cy="18" r="2.6"/><circle cx="17" cy="18" r="2.6"/><circle cx="24" cy="18" r="2.6"/><circle cx="31" cy="18" r="2.6"/><circle cx="38" cy="18" r="2.6"/><circle cx="10" cy="25" r="2.6"/><circle cx="17" cy="25" r="2.6"/><circle cx="24" cy="25" r="2.6"/><circle cx="31" cy="25" r="2.6"/><circle cx="38" cy="25" r="2.6"/><circle cx="17" cy="32" r="2.6" opacity=".45"/><circle cx="24" cy="32" r="2.6" opacity=".45"/><circle cx="31" cy="32" r="2.6" opacity=".45"/><circle cx="24" cy="39" r="2.6" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -286,7 +286,7 @@ export default {
       return { cv, g };
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const M = N + 1.2;
     const layout = () => {
@@ -329,7 +329,7 @@ export default {
       }
     };
 
-    // 洞洞板：霧面塑膠、一根根小柱子、底下印著淡淡的圖案
+    // Pegboard: matte plastic, rows of small pegs, a faint pattern printed underneath
     const renderBoard = () => {
       const B = board.s;
       const m = 30;
@@ -363,7 +363,7 @@ export default {
         g.roundRect(x - c * 0.47, y - c * 0.47, c * 0.94, c * 0.94, c * 0.22);
         g.fillStyle = css(pal[cl.k], 0.15, 0.42);
         g.fill();
-        // 小柱子
+        // Small pegs
         g.beginPath();
         g.arc(x + c * 0.03, y + c * 0.05, c * 0.13, 0, Math.PI * 2);
         g.fillStyle = 'rgba(60,50,40,0.25)';
@@ -380,7 +380,7 @@ export default {
       boardImg = { cv, m };
     };
 
-    // 每種顏色 × 每個熔合階段的豆子
+    // Beads for each color × each fusing stage
     const renderSprites = () => {
       const S = c * 1.3;
       sprites = pal.map((col) =>
@@ -405,7 +405,7 @@ export default {
           gr.addColorStop(1, css(cl, lerp(-0.3, -0.1, f)));
           g.fillStyle = gr;
           g.fill();
-          // 中間的孔：沒熔時看得到小柱子，熔了就幾乎閉起來
+          // Center hole: the peg shows through before melting; once melted, the hole nearly closes
           const hr = lerp(c * 0.17, c * 0.04, f);
           g.beginPath();
           g.arc(0, 0, hr, 0, Math.PI * 2);
@@ -417,7 +417,7 @@ export default {
             g.fillStyle = `rgba(233,229,221,${1 - f / 0.6})`;
             g.fill();
           }
-          // 光澤：沒熔是環形高光，熔了是平滑的一抹亮
+          // Sheen: a ring highlight before melting, a smooth streak of light once melted
           if (f < 0.5) {
             g.beginPath();
             g.arc(0, 0, c * 0.31, Math.PI * 1.05, Math.PI * 1.55);
@@ -454,7 +454,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 放豆子 ---------- */
+    /* ---------- Placing beads ---------- */
 
     const brushAt = (x, y, t0) => {
       const rr = c * 1.08;
@@ -481,7 +481,7 @@ export default {
 
     const inBoard = (p) => p.x >= board.x && p.y >= board.y && p.x <= board.x + board.s && p.y <= board.y + board.s;
 
-    // 板子外面亂點：撒出幾顆豆子在桌上滾開
+    // Random taps outside the board scatter a few beads that roll across the table
     const scatter = (p) => {
       if (reducedMotion) return;
       for (let n = 0; n < 4; n++) {
@@ -504,7 +504,7 @@ export default {
       dirty = true;
     };
 
-    /* ---------- 熨斗 ---------- */
+    /* ---------- Iron ---------- */
 
     const showIron = () => {
       phase = 'iron';
@@ -521,7 +521,7 @@ export default {
       const dx = cl.x - iron.x;
       const dy = cl.y - iron.y;
       if (Math.abs(dx) > IW * 0.48 || dy > IL * 0.47 || dy < -IL * 0.5) return false;
-      // 前端是尖的
+      // Pointed front end
       if (dy < -IL * 0.05) return Math.abs(dx) <= IW * 0.48 * (1 - ((-dy - IL * 0.05) / (IL * 0.45)) ** 2);
       return true;
     };
@@ -585,13 +585,13 @@ export default {
       },
     });
 
-    // 豆子都放好後點一點：豆子彈一下
+    // Tapping after all beads are placed makes them bounce
     const bump = (p) => {
       for (const cl of cells) if (Math.hypot(cl.x - p.x, cl.y - p.y) < c * 1.1) cl.bump = 1;
       beadSound(0.8);
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const ironPath = (w, l) => {
       const r = w * 0.18;
@@ -610,7 +610,7 @@ export default {
     const drawIron = () => {
       const lift = iron.lift;
       const tilt = reducedMotion ? 0 : clamp(iron.vx / 3000, -0.12, 0.12);
-      // 電線：從熨斗尾巴拖到畫面外
+      // Power cord: trails from the back of the iron off the screen
       ctx.beginPath();
       ctx.moveTo(iron.x, iron.y + IL * 0.5);
       ctx.bezierCurveTo(iron.x, iron.y + IL * 1.1, park.x + IW * 1.2, v.h + 40, v.w + 60, v.h + 60);
@@ -622,7 +622,7 @@ export default {
       ctx.lineWidth = c * 0.06;
       ctx.stroke();
 
-      // 影子：抬起來時離得遠、比較散
+      // Shadow: farther away and more diffuse when lifted
       ctx.save();
       ctx.translate(iron.x + c * (0.2 + lift * 0.5) - 10000, iron.y + c * (0.3 + lift * 0.7));
       ironPath(IW, IL);
@@ -637,7 +637,7 @@ export default {
       ctx.rotate(tilt);
       const sc = 1 + lift * 0.04;
       ctx.scale(sc, sc);
-      // 底板的金屬邊
+      // Metal edge of the soleplate
       ironPath(IW, IL);
       const mt = ctx.createLinearGradient(-IW / 2, 0, IW / 2, 0);
       mt.addColorStop(0, '#9a9a96');
@@ -645,7 +645,7 @@ export default {
       mt.addColorStop(1, '#8c8b86');
       ctx.fillStyle = mt;
       ctx.fill();
-      // 機身
+      // Body
       ctx.save();
       ctx.translate(0, -IL * 0.01);
       ctx.scale(0.9, 0.92);
@@ -656,7 +656,7 @@ export default {
       bd.addColorStop(1, '#bfb4a2');
       ctx.fillStyle = bd;
       ctx.fill();
-      // 後半是鼠尾草綠的水箱外殼
+      // The back half is a sage-green water tank shell
       ctx.clip();
       const tk = ctx.createLinearGradient(0, IL * 0.04, 0, IL / 2);
       tk.addColorStop(0, 'rgba(160,190,150,0.0)');
@@ -665,7 +665,7 @@ export default {
       ctx.fillStyle = tk;
       ctx.fillRect(-IW, IL * 0.04, IW * 2, IL);
       ctx.restore();
-      // 握把下的空隙與握把
+      // Gap under the handle, and the handle
       ctx.beginPath();
       ctx.roundRect(-IW * 0.15, -IL * 0.2, IW * 0.3, IL * 0.5, IW * 0.15);
       ctx.fillStyle = 'rgba(40,30,20,0.45)';
@@ -678,7 +678,7 @@ export default {
       hd.addColorStop(1, '#b9ae9b');
       ctx.fillStyle = hd;
       ctx.fill();
-      // 溫度旋鈕
+      // Temperature dial
       ctx.beginPath();
       ctx.arc(0, -IL * 0.3, IW * 0.11, 0, Math.PI * 2);
       ctx.fillStyle = '#8fae86';
@@ -689,7 +689,7 @@ export default {
       ctx.moveTo(0, -IL * 0.3);
       ctx.lineTo(0, -IL * 0.3 - IW * 0.09);
       ctx.stroke();
-      // 加熱指示燈
+      // Heating indicator light
       ctx.beginPath();
       ctx.arc(0, IL * 0.4, IW * 0.045, 0, Math.PI * 2);
       ctx.fillStyle = '#f2a65a';
@@ -714,7 +714,7 @@ export default {
         ctx.drawImage(sprites[cl.k][L], cl.x - (S / 2) * sc, cl.y - (S / 2) * sc, S * sc, S * sc);
       }
       ctx.globalAlpha = 1;
-      // 剛燙過的地方還有一點暖光
+      // Freshly ironed spots keep a slight warm glow
       for (const cl of cells) {
         if (cl.warm <= 0.02) continue;
         ctx.fillStyle = `rgba(255,196,130,${(cl.warm * 0.22).toFixed(3)})`;
@@ -757,7 +757,7 @@ export default {
     const stopLoop = loop((dt) => {
       time += dt;
       let anim = false;
-      // 豆子落下
+      // Falling beads
       for (const cl of cells) {
         if (!cl.on) continue;
         if (time >= cl.at && !cl.sounded) {
@@ -801,7 +801,7 @@ export default {
       }
 
       if (phase === 'iron' || phase === 'finish') {
-        // 熨斗進場與跟手
+        // Iron entrance and following the pointer
         if (iron.show < 1) {
           iron.show = Math.min(1, iron.show + dt / 0.5);
           iron.tx = park.x;
@@ -826,7 +826,7 @@ export default {
         }
         if (Math.abs(iron.x - iron.tx) + Math.abs(iron.y - iron.ty) > 0.3 || Math.abs(iron.lift - want) > 0.01 || iron.show < 1) anim = true;
 
-        // 加熱：壓著的時候熨斗底下的豆子慢慢熔合
+        // Heating: beads under the iron slowly fuse while it is pressed down
         if (phase === 'iron' && iron.held && iron.lift < 0.35) {
           let melting = 0;
           let done = 0;
@@ -853,7 +853,7 @@ export default {
         }
       }
       if (phase === 'finish') {
-        // 剩下沒燙到的一口氣熔完
+        // Fuse the remaining un-ironed beads all at once
         for (const cl of cells) {
           if (cl.fuse < 1) {
             cl.fuse = Math.min(1, cl.fuse + dt / 0.35);

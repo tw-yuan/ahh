@@ -1,13 +1,13 @@
 import { onPointer, rand, reducedMotion } from '../kit.js';
 
-// 待辦打勾：點一列（或往右滑）把它勾掉；上下亂滑會一路勾過去。全部勾完清單收乾淨。
+// Checklist: tap a row (or swipe right) to check it off; swiping up and down checks every row it crosses. When every row is checked, the list clears away.
 
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.6l3.7 3.7 7.3-8.1"/></svg>';
-const SWIPE = 56; // 往右滑多少 px 算勾選
+const SWIPE = 56; // How far (px) a right swipe must go to count as a check
 
 export default {
   id: 'checklist',
-  label: '待辦打勾',
+  label: 'Checklist',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M9.7 12.2l1.7 1.7 3.1-3.4"/><path d="M22 12h17" opacity=".45"/><circle cx="12" cy="24" r="5"/><path d="M9.7 24.2l1.7 1.7 3.1-3.4"/><path d="M22 24h12" opacity=".45"/><circle cx="12" cy="36" r="5"/><path d="M22 36h15"/></svg>`,
 
   mount(stage, api) {
@@ -21,7 +21,7 @@ export default {
     card.className = 'cl-card';
     const list = document.createElement('ul');
     list.className = 'cl-list';
-    list.setAttribute('aria-label', '待辦清單');
+    list.setAttribute('aria-label', 'To-do list');
     card.append(list);
     root.append(card);
 
@@ -48,7 +48,7 @@ export default {
       }, 480);
       const away = 480 + n * 45 + 300;
       later(() => {
-        // 清單收起來，卡片縮成一張乾淨的小方卡
+        // Collapse the list and shrink the card into a small, clean square
         card.style.inlineSize = `${card.offsetWidth}px`;
         list.style.height = `${list.offsetHeight}px`;
         card.getBoundingClientRect();
@@ -67,7 +67,7 @@ export default {
       b.className = 'cl-row';
       b.setAttribute('role', 'checkbox');
       b.setAttribute('aria-checked', 'false');
-      b.setAttribute('aria-label', `第 ${i + 1} 項`);
+      b.setAttribute('aria-label', `Item ${i + 1}`);
       const box = document.createElement('span');
       box.className = 'cl-box';
       box.innerHTML = CHECK;
@@ -86,7 +86,7 @@ export default {
       list.append(li);
 
       const row = { b, checked: false };
-      // 再點一次已勾的列：輕輕彈一下回應
+      // Tapping a checked row again gives a light bounce in response
       const nudge = () => {
         if (finished) return;
         if (!reducedMotion) box.animate([{ scale: 1 }, { scale: 0.84 }, { scale: 1.08 }, { scale: 1 }], { duration: 300, easing: 'ease-out' });
@@ -102,13 +102,13 @@ export default {
         api.sfx.click({ pitch: 0.95, gain: 0.7 });
         api.sfx.note(count);
         api.haptic(10);
-        // 筆劃過去的沙沙聲
+        // Scratch of the pen stroke
         later(() => api.sfx.swish({ dur: 0.16, gain: 0.3, from: 2200, to: 4800 }), 130);
         count++;
         if (count === n) finish();
       };
 
-      // 往右滑：整列跟著手指走一點，超過門檻就勾。上下滑：經過的列一路勾掉
+      // Swipe right: the row follows the finger a little and gets checked past the threshold. Swipe up/down: every row crossed gets checked
       let start = null;
       let paint = false;
       let skipClick = false;
@@ -167,7 +167,7 @@ export default {
       return row;
     });
 
-    // 上下鍵在列之間移動焦點
+    // Up/down arrow keys move focus between rows
     const onKey = (e) => {
       const i = rows.findIndex((r) => r.b === document.activeElement);
       if (i < 0) return;
@@ -179,7 +179,7 @@ export default {
     };
     list.addEventListener('keydown', onKey);
 
-    // 還沒動手前，版面改變（轉向）時提示跟著第一列的新位置
+    // Until the first interaction, the hint follows the first row to its new position when the layout changes (rotation)
     const showHint = () => {
       if (touched || finished) return;
       removeHint?.();
@@ -191,7 +191,7 @@ export default {
     link.addEventListener('load', () => {
       root.classList.add('ready');
       ro.observe(root);
-      ro.observe(card); // 卡片寬度有過場動畫，動完再定位一次
+      ro.observe(card); // The card width animates; reposition once more after the transition
     });
     stage.append(link, root);
 

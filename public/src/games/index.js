@@ -1,13 +1,13 @@
-// 遊戲清單。每個 id 對應同資料夾的 <id>.js，進場時才載入。
+// The game list. Each id maps to <id>.js in this folder, which is loaded only when the game starts.
 //
-// 每個遊戲檔 export default：
-//   id      與檔名相同
-//   label   中文名稱，只給螢幕閱讀器用，畫面上不顯示
-//   icon    48x48 的單色 SVG 字串，顏色用 currentColor，不可有 style 屬性
+// Each game file has a default export with:
+//   id      the same as the file name
+//   label   a name for screen readers only; it is never shown on screen
+//   icon    a 48x48 single-color SVG string that uses currentColor and has no style attributes
 //   mount(stage, api) → cleanup()
-//     stage 是空的全螢幕容器；api.done() 完成時呼叫一次；
-//     api.sfx 音效、api.haptic(ms) 震動、api.hint({x, y, toX, toY}) 手勢提示（回傳移除函式）
-//     cleanup 要停掉迴圈、聲音、事件，並清空自己加進 stage 的東西
+//     stage is an empty full-screen container; call api.done() once when the game is finished;
+//     api.sfx plays sounds, api.haptic(ms) vibrates, and api.hint({x, y, toX, toY}) shows a gesture hint and returns a remove function
+//     cleanup must stop loops, sounds and event listeners, and remove everything the game added to stage
 export const ids = [
   'bubble-wrap',
   'chopsticks',

@@ -1,8 +1,8 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, shuffle, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 串珠手鍊：盤子裡散著玻璃、木頭、珍珠、彩色珠子。點一顆，它飛到針尖、沿著線滑下去「喀」地疊上。
-// 線串滿後整串彎成一圈、兩端綁起來發亮。順序隨便，按住滑過也能一次撿好幾顆。
-// 長度單位是「一顆珠子」，畫的時候乘上 k（px）。
+// Bead bracelet: glass, wood, pearl, and colored beads lie scattered in a dish. Tap one, and it flies to the needle tip, slides down the cord, and clicks onto the stack.
+// Once the cord is full, the strand bends into a circle, and its two ends tie together and glow. Any order works, and a press-and-swipe picks up several beads at once.
+// The length unit is one bead; drawing multiplies lengths by k (px).
 
 const TOP = 76;
 const BOTTOM = 22;
@@ -14,7 +14,7 @@ const WOOD = [[150, 100, 62], [178, 130, 88], [110, 74, 46], [196, 154, 108]];
 
 const rgb = (c, a = 1, k = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 const live = [];
@@ -66,7 +66,7 @@ const osc = (a, t, type, f0, f1, peak, attack, decay) => {
   o.stop(t + attack + decay + 0.05);
 };
 
-// 每種材質的「喀」：短三角波 + 雜訊瞬態，濾波不同
+// Click for each material: a short triangle wave + a noise transient, filtered differently
 const CLICK = {
   glass: { f: 2900, d: 0.03, n: ['highpass', 4800, 0.8], ring: [5600, 0.07] },
   wood: { f: 2050, d: 0.012, n: ['bandpass', 1500, 1.6], body: 640 },
@@ -86,7 +86,7 @@ const snd = {
     if (c.ring) osc(a, t, 'sine', c.ring[0] * rand(0.97, 1.03), c.ring[0], 0.05 * k, 0.001, c.ring[1]);
     if (c.body) osc(a, t, 'sine', c.body, c.body * 0.8, 0.14 * k, 0.001, 0.025);
   },
-  // 線穿過珠孔的細細摩擦
+  // Faint friction of the cord passing through a bead hole
   slide(dur) {
     const a = ac();
     if (!a || !voice(a, dur)) return;
@@ -106,7 +106,7 @@ const snd = {
     s.start(t, Math.random() * 0.5);
     s.stop(t + dur + 0.05);
   },
-  // 打結：兩下拉線聲
+  // Knot: two cord-pulling sounds
   knot() {
     const a = ac();
     if (!a || !voice(a, 0.3)) return;
@@ -127,7 +127,7 @@ const snd = {
   },
 };
 
-/* ---------- 珠子 ---------- */
+/* ---------- Beads ---------- */
 
 function makeBeads(total) {
   const list = [];
@@ -157,17 +157,17 @@ function makeBeads(total) {
 
 export default {
   id: 'bead-bracelet',
-  label: '串珠手鍊',
+  label: 'Bead bracelet',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="15" opacity=".35"/><circle cx="24" cy="9" r="4"/><circle cx="37" cy="16.5" r="4"/><circle cx="37" cy="31.5" r="4"/><circle cx="24" cy="39" r="4"/><circle cx="11" cy="31.5" r="4"/><circle cx="11" cy="16.5" r="4"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
     const startLand = v.w > v.h * 1.05;
-    const Lu = startLand ? 9 : 11; // 線長（以珠子為單位）
+    const Lu = startLand ? 9 : 11; // Cord length (in beads)
 
     const beads = makeBeads(Lu * 1.65);
-    // 盤子上的位置（以盤子半徑為 1 的極座標），互不重疊
+    // Positions in the dish (polar coordinates, dish radius = 1), without overlaps
     const placed = [];
     for (const b of beads) {
       let best = null;
@@ -196,7 +196,7 @@ export default {
     let dish = { x: 0, y: 0, r: 100 };
     let ring = [0, 0];
     let dishImg = null;
-    let used = 0; // 已預約的長度
+    let used = 0; // Length already reserved
     let full = false;
     let phase = 'play'; // play → bend → tie → glow → end
     let pt = 0;
@@ -206,9 +206,9 @@ export default {
     let removeHint = null;
     let dirty = true;
     let sweeping = false;
-    const strung = []; // 依序上線的珠子
+    const strung = []; // Beads on the cord, in order
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const bottom = BOTTOM + safeInsets().bottom;
@@ -248,7 +248,7 @@ export default {
       b.rot = b.trot;
     };
 
-    // 絨布盤子，版面改變時才畫
+    // Felt dish; drawn only when the layout changes
     const renderDish = () => {
       const c = document.createElement('canvas');
       c.width = Math.ceil(v.w * v.dpr);
@@ -281,7 +281,7 @@ export default {
       felt.addColorStop(1, '#232b25');
       g.fillStyle = felt;
       g.fill();
-      // 絨布的細毛
+      // Fine felt fibers
       g.save();
       g.clip();
       for (let i = 0; i < r * r * 0.06; i++) {
@@ -323,13 +323,13 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 動作 ---------- */
+    /* ---------- Actions ---------- */
 
     const take = (b) => {
       removeHint?.();
       removeHint = null;
       if (full) {
-        // 線已經滿了：珠子在盤子裡跳一下
+        // The cord is full: the bead hops in the dish
         b.jig = 0.3;
         snd.click(b.mat, 0.4);
         return;
@@ -337,7 +337,7 @@ export default {
       b.state = 'fly';
       b.t = 0;
       b.from = [b.x, b.y, b.rot];
-      b.s = used + b.len / 2; // 預約的位置：離線底的距離
+      b.s = used + b.len / 2; // Reserved position: distance from the bottom of the cord
       used += b.len;
       strung.push(b);
       if (used >= Lu - 0.3) full = true;
@@ -369,14 +369,14 @@ export default {
           sweeping = true;
           return;
         }
-        // 點線上的珠子：整串晃一下
+        // Tap on the strung beads: the whole strand sways
         if (Math.abs(p.x - cx) < k * 1.2 && p.y > needleTop && p.y < cordBot + k) {
           swayV += (p.x < cx ? 1 : -1) * 3;
           snd.click('wood', 0.3);
           dirty = true;
           return;
         }
-        // 點盤子：附近的珠子被撥一下
+        // Tap on the dish: nudge nearby beads
         if (Math.hypot(p.x - dish.x, p.y - dish.y) < dish.r) {
           sweeping = true;
           for (const q of beads) {
@@ -398,9 +398,9 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
-    let faceUp = false; // 孔朝上（從正上方看）
+    let faceUp = false; // Hole faces up (seen from directly above)
     const beadPath = (b, L, W) => {
       ctx.beginPath();
       if (faceUp) ctx.arc(0, 0, W / 2, 0, TAU);
@@ -409,7 +409,7 @@ export default {
       else ctx.roundRect(-L / 2, -W / 2, L, W, [L * 0.45, L * 0.45, L * 0.45, L * 0.45]);
     };
 
-    // 軸向沿著 rot（孔的方向），光從左上來
+    // The axis follows rot (the hole direction); light comes from the top left
     const drawBead = (b, x, y, rot, sc = 1, glint = 0, up = false) => {
       faceUp = up;
       const L = b.len * k * sc;
@@ -492,7 +492,7 @@ export default {
           ctx.fill();
         }
       }
-      // 孔口
+      // Hole opening
       if (up) {
         ctx.beginPath();
         ctx.arc(0, 0, W * 0.11, 0, TAU);
@@ -513,7 +513,7 @@ export default {
         }
         ctx.rotate(-rot);
       }
-      // 高光
+      // Highlight
       const hs = b.mat === 'wood' ? 0.2 : b.mat === 'pearl' ? 0.55 : 0.85;
       ctx.beginPath();
       ctx.ellipse(-R * 0.32, -R * 0.36, R * 0.24, R * 0.13, -0.7, 0, TAU);
@@ -550,7 +550,7 @@ export default {
       ctx.restore();
     };
 
-    // 線上的位置：s 是離線底的距離（珠子單位）
+    // Position on the cord: s is the distance from the bottom of the cord (in beads)
     const onCord = (s) => [cx + sway * Math.sin((Math.PI * clamp(s, 0, Lu + 1.4)) / (Lu + 1.4)) * k * 0.5, cordBot - s * k];
 
     const drawNeedle = (alpha = 1) => {
@@ -595,7 +595,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    // 彎成一圈：整串長 T，彎曲總角度 th，回傳中點座標系下的位置與切線角
+    // Bend into a circle: strand length T, total bend angle th. Returns the position and tangent angle in a frame centered on the midpoint
     const bend = (u, T, th) => {
       if (th < 1e-3) return [0, -u, -Math.PI / 2];
       const r = T / th;
@@ -638,7 +638,7 @@ export default {
         ctx.fillStyle = gg;
         ctx.fillRect(ring[0] - R, ring[1] - R, R * 2, R * 2);
       }
-      // 線
+      // Cord
       ctx.beginPath();
       for (let i = 0; i <= 40; i++) {
         const [x, y] = at(-T / 2 + (T * i) / 40);
@@ -658,7 +658,7 @@ export default {
         }
         drawBead(b, x, y, ang, 1, gl);
       }
-      // 結
+      // Knot
       if (phase !== 'bend') {
         const [x, y] = at(T / 2);
         const tk = phase === 'tie' ? clamp(pt / 0.3, 0, 1) : 1;
@@ -682,7 +682,7 @@ export default {
       ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
       ctx.drawImage(dishImg, 0, 0);
       ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-      // 盤子裡的珠子
+      // Beads in the dish
       for (const b of beads) {
         if (b.state !== 'tray') continue;
         let x = b.x;
@@ -704,7 +704,7 @@ export default {
         drawBead(b, x, y, b.rot, 1, 0, b.up);
       }
       if (phase === 'play') {
-        // 線與針
+        // Cord and needle
         const top = onCord(Lu);
         ctx.beginPath();
         ctx.moveTo(top[0], cordTop);
@@ -732,7 +732,7 @@ export default {
         }
         finale();
       }
-      // 飛行中的珠子畫最上層
+      // Draw flying beads on top
       for (const b of strung) {
         if (b.state !== 'fly') continue;
         const q = ease.inOutSine(clamp(b.t, 0, 1));
@@ -746,9 +746,9 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
-    const G = () => k * 60; // 下滑加速度（px/s²）換成珠子單位
+    const G = () => k * 60; // Slide-down acceleration (px/s²), converted to bead units
 
     const stopLoop = loop((dt) => {
       let anim = dirty;
@@ -785,7 +785,7 @@ export default {
           }
         }
       }
-      // 整串輕輕擺（點線或珠子落下時）
+      // The strand sways gently (when the cord is tapped or a bead lands)
       if (Math.abs(sway) > 0.001 || Math.abs(swayV) > 0.001) {
         swayV += -sway * 40 * dt;
         swayV *= Math.exp(-3 * dt);

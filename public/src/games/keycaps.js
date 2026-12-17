@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 鍵帽喀喀：4×4 無字鍵帽，每一排是不同軸體（青軸、茶軸、紅軸、靜音線性）。
-// 每顆都按過之後，浮出一顆巨大的 Enter 形狀鍵；按下去整片鍵盤像漣漪一樣亮起來。
+// Keycaps: a 4×4 grid of blank keycaps, with a different switch type in each row (clicky blue, tactile brown, linear red, silent linear).
+// Once every key has been pressed, a giant Enter-shaped key rises; pressing it lights up the whole keyboard in a ripple.
 
 const TOP = 76;
 const BOTTOM = 24;
 const N = 4;
-const PAD = 4.52; // 鍵盤外殼寬（以鍵距為單位）
+const PAD = 4.52; // keyboard case width (in key pitches)
 const GAP = 0.6;
-const EU = 1.8; // 巨型 Enter 的 1u
+const EU = 1.8; // 1u of the giant Enter
 const ROWS = [
   { type: 'clicky', col: [168, 198, 224] },
   { type: 'tactile', col: [232, 196, 164] },
@@ -23,7 +23,7 @@ const css = (c, k = 0, a = 1) => {
   return `rgba(${t.map((x) => Math.round(x)).join(',')},${a})`;
 };
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -70,7 +70,7 @@ function noise(a, t, type, freq, q, peak, attack, decay) {
   s.stop(t + attack + decay + 0.03);
 }
 
-// thock：極短的低通雜訊敲擊 + 幾個重阻尼的低頻模態
+// thock: a very short low-passed noise hit + a few heavily damped low-frequency modes
 function thock(a, t, { base = 1, gain = 1, cream = 0, long = 1 } = {}) {
   const j = () => rand(0.97, 1.03);
   noise(a, t, 'lowpass', 2600 * (1 - 0.45 * cream) * base, 0.8, 0.55 * gain, 0.0004, 0.0045);
@@ -84,7 +84,7 @@ function thock(a, t, { base = 1, gain = 1, cream = 0, long = 1 } = {}) {
     sine(a, t, ff, ff * 0.93, p * gain * (f > 400 ? 1 - cream * 0.6 : 1), 0.0012, d * long);
   }
 }
-// 青軸的喀：塑膠片彈開
+// Blue switch click: a plastic leaf snapping free
 function clickJacket(a, t, g = 1) {
   noise(a, t, 'bandpass', 4300, 3, 0.42 * g, 0.0003, 0.004);
   sine(a, t, 3100, 2700, 0.07 * g, 0.0005, 0.012);
@@ -107,7 +107,7 @@ function keySound(type, down) {
       thock(a, t, { base: 0.8, gain: 1.05, cream: 1, long: 1.2 });
     }
   } else {
-    // 放開：軸心彈回頂殼的小喀
+    // Release: the small click of the stem springing back against the top housing
     if (type === 'clicky') clickJacket(a, t, 0.6);
     noise(a, t, 'bandpass', type === 'deep' ? 2200 : 3100, 2.5, type === 'deep' ? 0.06 : 0.12, 0.0004, 0.0025);
     thock(a, t + 0.002, { base: 1.35, gain: type === 'deep' ? 0.16 : 0.24, cream: 0.5, long: 0.6 });
@@ -139,11 +139,11 @@ function caseKnock() {
   sine(a, t, 140, 110, 0.38, 0.002, 0.09);
   sine(a, t, 410, 380, 0.08, 0.001, 0.04);
   noise(a, t, 'lowpass', 1200, 0.8, 0.3, 0.0008, 0.012);
-  // 鍵帽在軸上微微晃的聲音
+  // A keycap wobbling slightly on its stem
   for (let i = 0; i < 4; i++) noise(a, t + 0.01 + Math.random() * 0.04, 'bandpass', rand(2500, 4000), 4, rand(0.02, 0.05), 0.0003, 0.003);
 }
 
-// 圓角多邊形
+// Rounded polygon
 function roundPoly(g, pts, r) {
   const n = pts.length;
   g.beginPath();
@@ -158,7 +158,7 @@ function roundPoly(g, pts, r) {
 
 export default {
   id: 'keycaps',
-  label: '鍵帽喀喀',
+  label: 'Keycaps',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="16" height="16" rx="4"/><rect x="27" y="6" width="16" height="16" rx="4" opacity=".45"/><path d="M5 30a4 4 0 0 1 4-4h30a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"/><path d="M9 12h8" opacity=".45"/><path d="M32 34h-8m0 0 3-3m-3 3 3 3" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -194,7 +194,7 @@ export default {
     let padB = { x: 0, y: 0 };
     let pad = { x: 0, y: 0 };
     let enterPos = { x: 0, y: 0 };
-    let ep = 0; // 鍵盤讓位的進度
+    let ep = 0; // progress of the keyboard moving aside
     let caseImg = null;
     let seenCount = 0;
     let time = 0;
@@ -250,7 +250,7 @@ export default {
       }
     };
 
-    // 外殼：奶油色鋁殼 + 深色定位板（離屏）
+    // Case: cream aluminum case + dark plate (offscreen)
     const renderCase = () => {
       const pw = PAD * q;
       const m = 40;
@@ -270,7 +270,7 @@ export default {
       g.fillStyle = '#8f8576';
       g.fill();
       g.restore();
-      // 前緣厚度
+      // Thickness of the front edge
       g.beginPath();
       g.roundRect(0, lip, pw, pw, r);
       const side = g.createLinearGradient(0, pw - r, 0, pw + lip);
@@ -278,7 +278,7 @@ export default {
       side.addColorStop(1, '#8a7f70');
       g.fillStyle = side;
       g.fill();
-      // 頂面
+      // Top face
       g.beginPath();
       g.roundRect(0, 0, pw, pw, r);
       const top = g.createLinearGradient(0, 0, pw * 0.4, pw);
@@ -292,7 +292,7 @@ export default {
       g.beginPath();
       g.roundRect(0.8, 0.8, pw - 1.6, pw - 1.6, r);
       g.stroke();
-      // 定位板凹槽
+      // Plate recess
       const ins = q * 0.2;
       g.beginPath();
       g.roundRect(ins, ins, pw - ins * 2, pw - ins * 2, q * 0.16);
@@ -301,7 +301,7 @@ export default {
       pl.addColorStop(1, '#312c28');
       g.fillStyle = pl;
       g.fill();
-      // 凹槽上緣的陰影、下緣的反光
+      // Shadow along the top edge of the recess, reflection along the bottom edge
       g.save();
       g.clip();
       g.strokeStyle = 'rgba(0,0,0,0.5)';
@@ -329,7 +329,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 按鍵 ---------- */
+    /* ---------- Keys ---------- */
 
     const pressKey = (k) => {
       k.held++;
@@ -370,7 +370,7 @@ export default {
         enter.pressed = true;
         enterHint?.();
         enterHint = null;
-        // 從 Enter 往外一圈圈亮起
+        // Light up ring by ring, outward from Enter
         rippleAt = time;
         const ex = enterPos.x + 0.75 * EU * q;
         const ey = enterPos.y + EU * q;
@@ -416,7 +416,7 @@ export default {
         pointers.set(p.id, t);
         if (t) hold(t);
         else if (caseHit(p)) {
-          // 敲到外殼：整片鍵帽在軸上晃一下
+          // Hitting the case: every keycap wobbles on its stem
           caseKnock();
           jiggle = 1;
           api.haptic(5);
@@ -428,7 +428,7 @@ export default {
         const t = target(p);
         const old = pointers.get(p.id);
         if (t === old) return;
-        // 按住滑過去：像刷琴鍵一樣一路按
+        // Hold and slide: press keys one after another, like sweeping across piano keys
         drop(old);
         hold(t);
         pointers.set(p.id, t);
@@ -439,7 +439,7 @@ export default {
       },
     });
 
-    // 實體鍵盤：同一個鍵每次對到同一顆
+    // Physical keyboard: the same key always maps to the same keycap
     const ORDER = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyZ', 'KeyX', 'KeyC', 'KeyV'];
     const mapCode = (code) => {
       if (enter.shown && (code === 'Enter' || code === 'NumpadEnter' || code === 'Space')) return 'enter';
@@ -448,7 +448,7 @@ export default {
         let h = 7;
         for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
         i = h % keys.length;
-        // 還沒按過的優先，讓亂按也能很快走完
+        // Unpressed keys come first, so random mashing also finishes quickly
         if (keys[i].seen) i = keys.find((k) => !k.seen)?.i ?? i;
       }
       return keys[i];
@@ -472,7 +472,7 @@ export default {
     addEventListener('keydown', onKeyDown);
     addEventListener('keyup', onKeyUp);
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawGlyph = (k, cx, cy, s, col) => {
       const draw = (dx, dy, style) => {
@@ -535,7 +535,7 @@ export default {
         }
         ctx.restore();
       };
-      // 壓印：下緣一點亮、本體略深
+      // Embossing: slightly bright along the bottom edge, with the body a little darker
       draw(0, s * 0.04, css(col, 0.5, 0.55));
       draw(0, 0, css(col, -0.2, 0.85));
     };
@@ -548,7 +548,7 @@ export default {
       const sink = d * s * 0.065;
       const glow = Math.max(k.lit, k.seen ? 0.22 : 0);
       const col = k.col;
-      // 底下的背光
+      // Backlight underneath
       if (glow > 0.01) {
         const g = ctx.createRadialGradient(x + s / 2, y + s * 0.6, s * 0.2, x + s / 2, y + s * 0.6, s * 0.95);
         g.addColorStop(0, css(col, 0.55, 0.7 * glow));
@@ -556,12 +556,12 @@ export default {
         ctx.fillStyle = g;
         ctx.fillRect(x - s * 0.5, y - s * 0.4, s * 2, s * 2);
       }
-      // 影子
+      // Shadow
       ctx.fillStyle = `rgba(0,0,0,${0.4 - d * 0.2})`;
       ctx.beginPath();
       ctx.roundRect(x + s * 0.02, y + s * 0.08 + sink * 0.5, s, s - sink * 0.5, s * 0.18);
       ctx.fill();
-      // 側裙
+      // Side skirt
       ctx.beginPath();
       ctx.roundRect(x, y + sink, s, s - sink, s * 0.17);
       const sk = ctx.createLinearGradient(0, y + sink, 0, y + s);
@@ -570,7 +570,7 @@ export default {
       sk.addColorStop(1, css(col, -0.36));
       ctx.fillStyle = sk;
       ctx.fill();
-      // 頂面（微凹的碟形）
+      // Top face (slightly dished)
       const tx = x + s * 0.11;
       const ty = y + s * 0.05 + sink;
       const tw = s * 0.78;
@@ -595,7 +595,7 @@ export default {
       ctx.lineTo(tx + tw - s * 0.1, ty + 0.6);
       ctx.stroke();
       if (k.glyph) drawGlyph(k, tx + tw / 2, ty + th / 2, s * 0.32, col);
-      // 亮起來時整顆暈開
+      // Glow spreading over the whole key while lit
       if (k.lit > 0.02) {
         ctx.beginPath();
         ctx.roundRect(tx, ty, tw, th, s * 0.12);
@@ -622,7 +622,7 @@ export default {
       ctx.translate(cxE, cyE + (1 - k) * u * 0.5);
       ctx.scale(lerp(0.7, 1, k), lerp(0.7, 1, k));
       ctx.translate(-0.75 * u, -u);
-      // 背光：沒按之前輕輕呼吸
+      // Backlight: breathes gently before being pressed
       const breath = enter.pressed ? 0 : (reducedMotion ? 0.3 : 0.25 + 0.2 * Math.sin(enter.pulse * 3));
       const glow = Math.max(enter.lit, breath * al);
       if (glow > 0.01) {
@@ -665,7 +665,7 @@ export default {
       ctx.moveTo(0.2 * u, 0.04 * u);
       ctx.lineTo(1.3 * u, 0.04 * u);
       ctx.stroke();
-      // 壓印的回車箭頭
+      // Embossed return arrow
       const ax = 1.06 * u;
       const ay = 1.25 * u;
       const s = u * 0.32;
@@ -696,11 +696,11 @@ export default {
       v.clear();
       const ci = caseImg;
       ctx.drawImage(ci.c, pad.x - ci.m, pad.y - ci.m, ci.pw + ci.m * 2, ci.pw + ci.m * 2);
-      // 定位板上的光暈先畫，鍵帽再疊上去
+      // Draw the glow on the plate first, then layer the keycaps on top
       const jx = reducedMotion ? 0 : jiggle * 1.6;
       for (const k of keys) drawKey(k, Math.sin(time * 70 + k.i) * jx, Math.cos(time * 60 + k.i * 2) * jx * 0.6);
       if (enter.shown) drawEnter();
-      // 按下 Enter 後，一圈光從 Enter 往外掃過鍵盤
+      // After Enter is pressed, a ring of light sweeps from Enter outward across the keyboard
       const rt = rippleAt >= 0 ? (time - rippleAt) / 0.75 : 2;
       if (rt < 1) {
         const ex = enterPos.x + 0.75 * EU * q;

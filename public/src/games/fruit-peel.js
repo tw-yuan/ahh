@@ -1,17 +1,17 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 削果皮：手指繞著水果畫圈（或在水果上橫向滑），水果跟著轉，刀沿螺旋削下一整條不會斷的果皮。
-// 果皮垂成一圈圈的螺旋長帶（verlet 主幹 + 繞著主幹的螺旋帶），越垂越長，削到底整捲「啪」掉在砧板上。
-// 水果表面逐像素算在低解析度離屏畫布：每個像素的緯度與方位角先算好，削到哪裡只要比一個數字。
+// Peeling fruit: circle a finger around the fruit (or swipe sideways across it) to turn it, and the knife cuts one unbroken spiral strip of peel.
+// The peel hangs as a long spiral ribbon (a verlet spine with a ribbon coiled around it) that grows longer as you go; at the end the whole coil drops onto the cutting board with a slap.
+// The fruit surface is computed per pixel on a low-res offscreen canvas: each pixel's latitude and azimuth are precomputed, so checking whether it is peeled takes a single comparison.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const TILT = 0.34; // 鏡頭略往下看
-const AK = 0.9; // 刀在畫面上的方位角（右前方）
-const K = 3; // 果皮主幹每圈幾個節點
-const DU = 1 / 30; // 果皮帶的取樣間距（圈）
-const KAPPA = 0.24; // 下面掛越多，螺距被拉得越開
-const PH0 = -Math.PI / 2 + 0.7; // 刀口處果皮帶在螺旋上的相位（左前方）
+const TILT = 0.34; // Camera looks slightly down
+const AK = 0.9; // Knife's azimuth on screen (front right)
+const K = 3; // Peel spine nodes per turn
+const DU = 1 / 30; // Sample spacing along the peel ribbon (in turns)
+const KAPPA = 0.24; // The more peel hangs below, the wider the spiral pitch stretches
+const PH0 = -Math.PI / 2 + 0.7; // Phase of the ribbon on the spiral at the blade (front left)
 const TW = 512;
 const TH = 192;
 const cT = Math.cos(TILT);
@@ -27,7 +27,7 @@ const FRUIT = {
   orange: { bands: 9, squash: 0.97, inner: [250, 242, 224], rim: [250, 245, 230], rimPx: 3, gloss: 0.2, fleshGloss: 0.25, coil: 0.32 },
 };
 
-/* ---------- 聲音小工具 ---------- */
+/* ---------- Sound helpers ---------- */
 
 let nbuf = null;
 let voices = 0;
@@ -63,14 +63,14 @@ function blip({ type = 'bandpass', freq = 4000, q = 1, gain = 0.2, dur = 0.01, a
   src.start(t, Math.random() * 0.9);
   src.stop(t + attack + dur + 0.02);
 }
-// 冪律振幅：大多很小聲，偶爾大聲
+// Power-law amplitude: mostly quiet, occasionally loud
 const powerAmp = (emin = 0.04, a = 1.1) => {
   const k = 1 - a;
   const lo = emin ** k;
   return (lo + Math.random() * (1 - lo)) ** (1 / k);
 };
 
-/* ---------- 果皮與果肉的貼圖（方位角 × 緯度，方位角頭尾相接） ---------- */
+/* ---------- Peel and flesh textures (azimuth × latitude, wrapping around in azimuth) ---------- */
 
 function noise2(cu, cv) {
   const grid = new Float32Array(cu * (cv + 1));
@@ -166,7 +166,7 @@ function makeTextures(kind) {
         r = lerp(222, 242, bl);
         g = lerp(114, 146, bl);
         b = lerp(22, 40, bl);
-        // 油胞：細小的凹點
+        // Oil glands: tiny pits
         const m = pores[y * TW + x] * (0.96 + 0.08 * pore(u, lat));
         r *= m;
         g *= m;
@@ -181,10 +181,10 @@ function makeTextures(kind) {
           g *= 0.78;
           b *= 0.8;
         }
-        // 去皮的橘子：淡淡的白色橘絡蓋著果肉，順著經線有纖維，瓣與瓣之間一條細白線
+        // Peeled orange: faint white pith covers the flesh, with fibers along the meridians and a thin white line between segments
         const seg = Math.abs(((u * 11) % 1) - 0.5) * 2;
         const line = smoothstep(0.9, 1, seg) * Math.sin(lat * Math.PI) * 0.6;
-        // 白色橘絡一塊一塊不規則地黏在果肉上，比果皮淡很多
+        // White pith clings to the flesh in irregular patches, much paler than the peel
         const pith = clamp(0.38 + (patch(u, lat) - 0.5) * 1.1 + (fib(u, lat) - 0.5) * 0.25 + (1 - pole) * 0.3 + line * 0.18, 0, 1);
         const juice = 0.94 + 0.08 * pore(u * 0.5 + 0.3, lat);
         flesh[o] = lerp(242, 249, pith) * juice;
@@ -201,15 +201,15 @@ function makeTextures(kind) {
 
 export default {
   id: 'fruit-peel',
-  label: '削果皮',
+  label: 'Peeling fruit',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M27 8.5a13 13 0 1 0 6.5 14"/><path d="M20 7.5c0-2.2.8-3.8 2.6-5"/><path d="M33.5 16c4.5 1 5.5 4 1.5 5.5s-4.5 4.8 0 6.2 4.5 5-.2 6.4-4.4 5 0 6.4" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const kind = Math.random() < 0.5 ? 'apple' : 'orange';
     const FR = FRUIT[kind];
     const NB = FR.bands;
-    const W = Math.PI / NB; // 一圈削掉的緯度寬
-    const END = NB + 1; // 轉這麼多圈就削到底
+    const W = Math.PI / NB; // Latitude width removed per turn
+    const END = NB + 1; // Peeling reaches the bottom after this many turns
     const tex = makeTextures(kind);
 
     const v = makeCanvas(stage);
@@ -217,18 +217,18 @@ export default {
     const fc = document.createElement('canvas');
     const fctx = fc.getContext('2d');
 
-    let L = null; // 版面
+    let L = null; // Layout
     let bg = null;
-    let P = null; // 逐像素預算資料
+    let P = null; // Precomputed per-pixel data
     let img = null;
     let img32 = null;
     let fruitDirty = true;
 
-    let s = 0; // 已削的圈數
+    let s = 0; // Turns peeled so far
     let target = 0;
-    let omega = 0; // 圈/秒
+    let omega = 0; // Turns per second
     let layDir = 0;
-    let lineT = null; // 掉下來之後每個節點在砧板上的位置
+    let lineT = null; // Each node's position on the cutting board after the drop
     let nodes = [];
     const skinCache = [];
     const parts = [];
@@ -245,15 +245,15 @@ export default {
     let doneTimer = 0;
     let buzzAt = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
       const bottom = 16 + ins.bottom;
       const aw = v.w - 32;
       const ah = v.h - TOP - bottom;
-      const hb = clamp(ah * 0.11, 34, 76); // 砧板表面的縱深
-      const te = clamp(hb * 0.2, 7, 13); // 砧板厚度
+      const hb = clamp(ah * 0.11, 34, 76); // Depth of the cutting board's top surface
+      const te = clamp(hb * 0.2, 7, 13); // Cutting board thickness
       const R = clamp(Math.min(aw / 2.75, (ah - hb - te) / 2.7, 170), 56, 170);
       const rc = R * FR.coil;
       const gw = 2 * R + rc * 1.9;
@@ -282,7 +282,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    // 每個像素：緯度、方位角、與刀口的相對位置、打光
+    // Per pixel: latitude, azimuth, position relative to the blade, and lighting
     const precompute = () => {
       const T = L.T;
       fc.width = fc.height = T;
@@ -372,7 +372,7 @@ export default {
         tu -= Math.floor(tu);
         const o = (row[k] + ((tu * TW) | 0)) * 3;
         const sq = so - q[k];
-        const qd = sq * es[k]; // 離削痕邊緣幾個貼圖像素，>0 表示已削
+        const qd = sq * es[k]; // Distance from the cut edge in texture pixels; > 0 means already peeled
         const l = sh[k];
         const spec = sp[k];
         let r;
@@ -383,15 +383,15 @@ export default {
           g = sk[o + 1] * l + spec * gS;
           b = sk[o + 2] * l + spec * gS;
         } else {
-          // 果肉：每一圈削面有一點弧度，邊緣有果皮的影子
+          // Flesh: each peeled band curves slightly, and the peel casts a shadow at the edge
           const fr = sq - Math.floor(sq);
-          let fm = (0.88 + 0.07 * Math.sin(Math.PI * fr)) * (0.42 + 0.5 * l); // 果肉透光，明暗對比小
+          let fm = (0.88 + 0.07 * Math.sin(Math.PI * fr)) * (0.42 + 0.5 * l); // Flesh lets light through, so contrast stays low
           if (qd < shT) {
             const e = 1 - clamp(qd / shT, 0, 1);
             fm *= 1 - 0.38 * e * e;
           }
           const s2 = spec * spec;
-          const fs = s2 * s2 * s2 * gF; // 濕潤果肉：小而亮的反光
+          const fs = s2 * s2 * s2 * gF; // Moist flesh: small, bright highlights
           const fR = fl[o] * fm + fs;
           const fG = fl[o + 1] * fm + fs;
           const fB = fl[o + 2] * fm + fs;
@@ -400,7 +400,7 @@ export default {
             g = fG;
             b = fB;
           } else {
-            // 邊緣：果皮切口（淺色）→ 果肉，反鋸齒
+            // Edge: cut peel (light colored) → flesh, antialiased
             const rm = clamp(qd + rimT + 0.5, 0, 1);
             const cR = lerp(sk[o] * l + spec * gS, rr * l, rm);
             const cG = lerp(sk[o + 1] * l + spec * gS, rg * l, rm);
@@ -425,7 +425,7 @@ export default {
     };
     const cutLat = () => clamp(W * (s - 0.5), 0.16, Math.PI - 0.12);
     const cutPoint = () => project(cutLat(), AK);
-    // 螺旋主幹的根：在刀口右邊一個螺旋半徑，讓刀口剛好落在螺旋帶上
+    // Root of the spiral spine: one coil radius right of the blade, so the blade lands right on the ribbon
     const coilR = (u) => L.rc * (0.4 + 0.6 * Math.sin(clamp(W * (u - 0.5), 0, Math.PI)));
     const anchor = () => {
       const C = cutPoint();
@@ -452,7 +452,7 @@ export default {
       lamp.addColorStop(1, 'rgba(255,214,160,0)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, w, h);
-      // 桌面
+      // Table
       const ty = boardTop - hb * 0.7;
       const tg = g.createLinearGradient(0, ty, 0, h);
       tg.addColorStop(0, '#2b241e');
@@ -461,7 +461,7 @@ export default {
       g.fillRect(0, ty, w, h - ty);
       g.fillStyle = 'rgba(255,230,200,0.05)';
       g.fillRect(0, ty, w, 1);
-      // 砧板：側面、頂面、木紋
+      // Cutting board: side, top, wood grain
       const inset = hb * 0.22;
       const shadow = g.createLinearGradient(0, boardTop + hb + te, 0, boardTop + hb + te + 16);
       shadow.addColorStop(0, 'rgba(0,0,0,0.4)');
@@ -499,7 +499,7 @@ export default {
       sheen.addColorStop(0.5, 'rgba(255,240,215,0)');
       g.fillStyle = sheen;
       g.fillRect(bx, boardTop, bw, hb);
-      // 水果的影子
+      // Fruit shadow
       const sy = boardTop + hb * 0.5;
       const fs = g.createRadialGradient(fx + R * 0.1, sy, 0, fx + R * 0.1, sy, R * 0.85);
       fs.addColorStop(0, 'rgba(40,20,8,0.34)');
@@ -525,7 +525,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 果皮主幹（verlet） ---------- */
+    /* ---------- Peel spine (verlet) ---------- */
 
     const mk = (x, y, u) => ({ x, y, px: x, py: y, u, floor: false });
     const syncNodes = () => {
@@ -571,7 +571,7 @@ export default {
         p.y += vy + gg;
       }
       const minD = R + rc * 0.85;
-      // 落在砧板上的部分往旁邊躺平，像倒下的彈簧
+      // The part resting on the cutting board lies flat to one side, like a toppled spring
       let ref = -1;
       for (let i = n - 1; i >= 0; i--) {
         if (nodes[i].floor) {
@@ -594,7 +594,7 @@ export default {
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const d = Math.hypot(dx, dy) || 1e-6;
-          if (a.floor && b.floor && d < rest[i]) continue; // 躺在板上可以擠在一起
+          if (a.floor && b.floor && d < rest[i]) continue; // Nodes lying on the board may bunch together
           const wb = pinned && i + 1 === n - 1 ? 0 : 1;
           const k = (d - rest[i]) / d / (1 + wb);
           a.x += dx * k;
@@ -694,7 +694,7 @@ export default {
         const lastPt = u >= s;
         if (lastPt) u = s;
         const sp = spineAt(u);
-        // 切線用前後一小段的差，根部節點很密時也穩定
+        // The tangent uses the difference over a short span on each side, which stays stable when nodes near the root are dense
         const pa = spineAt(Math.max(0, u - 0.12));
         const pb = spineAt(Math.min(s, u + 0.12));
         const tl = Math.hypot(pb.x - pa.x, pb.y - pa.y);
@@ -704,7 +704,7 @@ export default {
         }
         const band = clamp(W * u, 0, Math.PI) - clamp(W * (u - 1), 0, Math.PI);
         const r = coilR(u);
-        // 新削下來的果皮從刀口送進螺旋，整捲跟著轉
+        // Freshly cut peel feeds into the spiral at the blade, and the whole coil turns with it
         const ph = TAU * (u - s) + PH0;
         const sn = Math.sin(ph);
         const cs = Math.cos(ph);
@@ -727,7 +727,7 @@ export default {
 
     const drawCoil = () => {
       if (s < 0.02 || nodes.length < 2) return;
-      // 躺在砧板上的部分有接觸陰影
+      // The part lying on the cutting board gets a contact shadow
       ctx.beginPath();
       for (const n of nodes) {
         if (!n.floor) continue;
@@ -740,7 +740,7 @@ export default {
       const [ir, ig, ib] = FR.inner;
       ctx.lineWidth = 0.9;
       ctx.lineJoin = 'round';
-      // 背面（看到果皮內側）先畫
+      // Draw the back face (the inside of the peel) first
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i];
         const b = pts[i + 1];
@@ -753,7 +753,7 @@ export default {
         ctx.fill();
         ctx.stroke();
       }
-      // 正面：果皮外側，左前方打光
+      // Front face: the outside of the peel, lit from the front left
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i];
         const b = pts[i + 1];
@@ -768,7 +768,7 @@ export default {
         ctx.strokeStyle = col;
         ctx.fill();
         ctx.stroke();
-        // 正面上緣一道細的反光
+        // A thin highlight along the top edge of the front face
         if (cs > 0.55) {
           ctx.beginPath();
           ctx.moveTo(a.x + a.tx * a.hw * 0.82, a.y + a.ty * a.hw * 0.82);
@@ -779,7 +779,7 @@ export default {
       }
     };
 
-    /* ---------- 其他畫面元素 ---------- */
+    /* ---------- Other scene elements ---------- */
 
     const drawStem = () => {
       if (kind !== 'apple') return;
@@ -798,7 +798,7 @@ export default {
       ctx.strokeStyle = 'rgba(160,120,80,0.45)';
       ctx.lineWidth = R * 0.018;
       ctx.stroke();
-      // 一片小葉子，跟著水果轉
+      // A small leaf that turns with the fruit
       const lw = Math.cos(TAU * s + 0.8);
       ctx.save();
       ctx.translate(fx + (tipX - fx) * 0.45, top.y - R * 0.14);
@@ -835,7 +835,7 @@ export default {
       ctx.translate(C.x + k * R * 0.6, C.y - k * R * 0.3);
       ctx.rotate(ang);
       const u = R * 0.9;
-      // 刀片
+      // Blade
       ctx.beginPath();
       ctx.moveTo(-u * 0.22, u * 0.02);
       ctx.quadraticCurveTo(-u * 0.05, -u * 0.075, u * 0.18, -u * 0.08);
@@ -854,7 +854,7 @@ export default {
       ctx.strokeStyle = 'rgba(20,20,20,0.35)';
       ctx.lineWidth = 0.8;
       ctx.stroke();
-      // 刀柄
+      // Handle
       ctx.beginPath();
       ctx.roundRect(u * 0.49, -u * 0.095, u * 0.06, u * 0.16, 2);
       ctx.fillStyle = '#8b9196';
@@ -928,7 +928,7 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const offPointer = onPointer(v.canvas, {
       down(p) {
@@ -951,10 +951,10 @@ export default {
         const my = p.y - last.y;
         const dist = Math.hypot(mx, my);
         last = p;
-        // 繞圈、橫滑、亂畫都算數；離中心太近的小圈不會轉得太快
+        // Circles, sideways swipes and scribbles all count; small circles too close to the center don't spin the fruit too fast
         const ds = Math.min(Math.max(Math.abs(da) / TAU, (dist / (TAU * R)) * 0.85), dist / (TAU * R * 0.35));
         target = Math.min(END, target + ds);
-        // 手指掃過垂下的果皮會把它撥動
+        // A finger sweeping across the hanging peel pushes it around
         for (const n of nodes) {
           if ((n.x - p.x) ** 2 + (n.y - p.y) ** 2 < 2500) {
             n.px -= mx * 0.3;
@@ -976,7 +976,7 @@ export default {
       body?.set(0);
       api.sfx.swish({ dur: 0.18, gain: 0.35, from: 2400, to: 900 });
       api.haptic(10);
-      // 整捲躺平在砧板上的位置：尾端在躺下的那一側
+      // Where the whole coil lies flat on the cutting board: the tail end goes on the side it falls toward
       const n = nodes.length;
       const lo = L.bx + L.rc + 8;
       const hi = L.bx + L.bw - L.rc - 8;
@@ -1007,7 +1007,7 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt, now) => {
       let busy = held || parts.length > 0 || phase !== 'peel';
@@ -1021,7 +1021,7 @@ export default {
           fruitDirty = true;
           busy = true;
           syncNodes();
-          // 削的時候果皮輕輕晃
+          // The peel sways gently while peeling
           if (!reducedMotion && nodes.length > 3) {
             const nd = nodes[Math.floor(rand(0, nodes.length - 2))];
             nd.px -= rand(-1, 1) * Math.min(2, omega) * 0.8;

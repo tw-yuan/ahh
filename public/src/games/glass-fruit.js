@@ -1,18 +1,18 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, seeded, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 import { World, Vec2, Polygon, Circle, Edge } from '../../vendor/planck-1.5.1.mjs';
 
-// 玻璃水果切片：砧板上一顆透明的玻璃水果，手指劃過就沿著劃線切開，切片滑開、倒下。
-// 一顆切到六片以上就收走換下一顆，共三顆。點一下也會直直切一刀。
+// Glass fruit slicing: a clear glass fruit sits on a cutting board. Swipe to cut along your stroke, and the slices slide apart and topple.
+// Once a fruit is cut into six or more slices, it is cleared and the next one appears, three in total. A tap also makes a straight cut.
 
 const TOP = 76;
 const GRAV = 28;
 const STEP = 1 / 120;
-const BW = 1.9; // 砧板半寬（世界單位，水果半徑約 1）
+const BW = 1.9; // cutting board half-width (world units; fruit radius is about 1)
 const GOAL = 6;
 const ROUNDS = 3;
 const KINDS = ['berry', 'kiwi', 'orange', 'melon', 'coconut'];
 
-/* ---------- 自訂合成 ---------- */
+/* ---------- Custom synthesis ---------- */
 let live = 0;
 const AC = () => { const a = audioContext(); return a.state === 'running' ? a : null; };
 const take = (sec) => { if (live >= 14) return false; live++; setTimeout(() => live--, sec * 1000 + 60); return true; };
@@ -25,7 +25,7 @@ const white = (a) => {
   }
   return WN;
 };
-// 指數衰減的正弦模態
+// Exponentially decaying sine mode
 function mode(a, t, f, tau, peak) {
   const o = a.createOscillator();
   o.frequency.value = f;
@@ -37,7 +37,7 @@ function mode(a, t, f, tau, peak) {
   o.start(t);
   o.stop(t + tau * 7 + 0.02);
 }
-// 一小段濾波雜訊
+// A short burst of filtered noise
 function grain(a, t, type, f, q, peak, dur, attack = 0.0005) {
   const s = a.createBufferSource();
   s.buffer = white(a);
@@ -53,7 +53,7 @@ function grain(a, t, type, f, q, peak, dur, attack = 0.0005) {
   s.start(t, Math.random() * 0.8);
   s.stop(t + attack + dur + 0.02);
 }
-// 玻璃：基頻加一個微微失諧的雙胞胎（會有閃爍感），再加兩個高次泛音
+// Glass: the fundamental plus a slightly detuned twin (for shimmer), plus two higher overtones
 function glass(a, t, f0, gain, tau) {
   mode(a, t, f0, tau, 0.2 * gain);
   mode(a, t, f0 * 1.0037, tau * 0.9, 0.09 * gain);
@@ -61,7 +61,7 @@ function glass(a, t, f0, gain, tau) {
   if (f0 * 4 < 12000) mode(a, t, f0 * 4.01, tau * 0.3, 0.035 * gain);
 }
 
-/* ---------- 幾何 ---------- */
+/* ---------- Geometry ---------- */
 const polyArea = (p) => {
   let s = 0;
   for (let i = 0; i < p.length; i++) {
@@ -85,7 +85,7 @@ const centroid = (p) => {
   }
   return { x: cx / (3 * s), y: cy / (3 * s) };
 };
-// 以直線切凸多邊形，保留 dot(p-o, n) >= 0 那側；cut 標記「從這點出發的邊」是不是切面
+// Cut a convex polygon with a line, keeping the side where dot(p-o, n) >= 0; cut marks whether the edge starting at this point is a cut face
 function clipHalf(poly, ox, oy, nx, ny) {
   const out = [];
   for (let i = 0; i < poly.length; i++) {
@@ -109,7 +109,7 @@ const inside = (poly, x, y, sgn) => {
   }
   return true;
 };
-// 線段 a→b 與多邊形邊界的交點參數 t（0..1）
+// Intersection parameter t (0..1) of segment a→b with the polygon boundary
 function crossings(poly, ax, ay, bx, by) {
   const ts = [];
   const dx = bx - ax;
@@ -128,7 +128,7 @@ function crossings(poly, ax, ay, bx, by) {
   return ts.sort((m, n) => m - n);
 }
 
-/* ---------- 水果外形與紋理（區域座標，半徑約 1，y 朝下） ---------- */
+/* ---------- Fruit shapes and textures (local coords, radius about 1, y down) ---------- */
 function outline(kind) {
   const N = 44;
   const pts = [];
@@ -195,7 +195,7 @@ function paintFruit(g, kind, poly, rng) {
 
   if (kind === 'berry') {
     ellipseFill(g, rx, ry, [[0, 'rgba(255,128,122,0.93)'], [0.6, 'rgba(226,58,70,0.93)'], [1, 'rgba(150,18,40,0.96)']], -0.25, -0.1);
-    // 透過玻璃看到的白色果芯與往外散的纖維
+    // White core and radiating fibers seen through the glass
     g.strokeStyle = 'rgba(255,226,220,0.16)';
     g.lineWidth = 0.014;
     for (let i = 0; i < 34; i++) {
@@ -211,7 +211,7 @@ function paintFruit(g, kind, poly, rng) {
     g.translate(-0.12, 0);
     ellipseFill(g, 0.75, 0.2, [[0, 'rgba(255,236,230,0.7)'], [0.6, 'rgba(255,200,196,0.35)'], [1, 'rgba(255,190,190,0)']]);
     g.restore();
-    // 表面的種子：交錯排列、嵌在小凹洞裡
+    // Surface seeds: staggered and set in small pits
     const path = new Path2D();
     poly.forEach((p, i) => (i ? path.lineTo(p.x - cx, p.y - cy) : path.moveTo(p.x - cx, p.y - cy)));
     for (let row = -6; row <= 6; row++) {
@@ -240,7 +240,7 @@ function paintFruit(g, kind, poly, rng) {
         g.restore();
       }
     }
-    // 左端的蒂頭
+    // Stem at the left end
     const bx = minX - cx + 0.02;
     for (let i = 0; i < 7; i++) {
       const a = lerp(-1.25, 1.25, i / 6);
@@ -378,7 +378,7 @@ function paintFruit(g, kind, poly, rng) {
       }
     }
   } else {
-    // 椰子：棕色纖維外殼、白色椰肉、透明的椰子水
+    // Coconut: brown fibrous husk, white flesh, clear coconut water
     ellipseFill(g, rx, ry, [[0, 'rgba(140,96,56,0.92)'], [1, 'rgba(100,64,34,0.95)']]);
     g.lineWidth = 0.012;
     for (let i = 0; i < 160; i++) {
@@ -390,7 +390,7 @@ function paintFruit(g, kind, poly, rng) {
       g.stroke();
     }
     ellipseFill(g, rx - 0.11, ry - 0.11, [[0, 'rgba(78,50,28,0.95)'], [1, 'rgba(66,40,22,0.96)']]);
-    // 椰肉只是一圈，中間挖空讓椰子水保持透明
+    // The flesh is only a ring; the hollow middle keeps the coconut water clear
     g.save();
     g.scale(rx - 0.14, ry - 0.14);
     g.beginPath();
@@ -418,7 +418,7 @@ function paintFruit(g, kind, poly, rng) {
     }
   }
 
-  // 玻璃：邊緣較濃、底部聚光、左上柔光與一道銳利弧光
+  // Glass: denser at the edges, light pooled at the bottom, soft light at the upper left, and one sharp arc highlight
   ellipseFill(g, rx * 1.02, ry * 1.02, [[0, 'rgba(255,255,255,0.08)'], [0.62, 'rgba(255,255,255,0)'], [0.9, 'rgba(20,6,8,0.16)'], [1, 'rgba(10,4,6,0.36)']], -0.2, -0.25);
   g.save();
   g.translate(rx * 0.25, ry * 0.55);
@@ -459,7 +459,7 @@ const TINT = {
 
 export default {
   id: 'glass-fruit',
-  label: '玻璃水果切片',
+  label: 'Glass fruit',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 40h32" opacity=".45"/><path d="M11.5 33a10.5 10.5 0 0 1 10.5-12.5V33z"/><path d="M26 33V19.5A10.5 10.5 0 0 1 36.5 33z"/><path d="M15.5 26.5a5 5 0 0 1 3-3" opacity=".6"/><path d="M23.5 5l-1 13" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -472,7 +472,7 @@ export default {
     ground.createFixture(Edge(Vec2(BW, 0), Vec2(BW, -8)), { friction: 0.2 });
     ground.setUserData({ ground: true });
 
-    let S = 100; // 每世界單位幾 px
+    let S = 100; // px per world unit
     let ox = 0;
     let oy = 0;
     let board = null;
@@ -481,9 +481,9 @@ export default {
 
     const order = shuffle(KINDS).slice(0, ROUNDS);
     let round = -1;
-    let fruit = null; // 目前這顆：{ kind, tex, area, tint }
+    let fruit = null; // current fruit: { kind, tex, area, tint }
     let pieces = [];
-    let leaving = []; // 收走中的切片
+    let leaving = []; // slices being cleared
     let flashes = [];
     let sparks = [];
     let trail = [];
@@ -497,7 +497,7 @@ export default {
     let hiss = null;
     let landed = false;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     const renderBoard = () => {
       const dpr = v.dpr;
       const x0 = -BW - 0.12;
@@ -510,7 +510,7 @@ export default {
       const g = c.getContext('2d');
       g.scale(S * dpr, S * dpr);
       g.translate(-x0, -y0);
-      // 桌面上的影子
+      // Shadow on the table
       g.save();
       g.filter = `blur(${Math.max(2, S * 0.08) * dpr}px)`;
       g.fillStyle = 'rgba(0,0,0,0.5)';
@@ -518,7 +518,7 @@ export default {
       g.roundRect(-BW + 0.05, 0.3, BW * 2 - 0.1, 0.18, 0.08);
       g.fill();
       g.restore();
-      // 正面（厚度）
+      // Front face (thickness)
       g.beginPath();
       g.roundRect(-BW - 0.06, -0.05, BW * 2 + 0.12, 0.43, 0.07);
       const fr = g.createLinearGradient(0, 0.12, 0, 0.38);
@@ -526,7 +526,7 @@ export default {
       fr.addColorStop(1, '#4a2e1a');
       g.fillStyle = fr;
       g.fill();
-      // 頂面
+      // Top face
       g.beginPath();
       g.roundRect(-BW - 0.06, -0.26, BW * 2 + 0.12, 0.4, 0.08);
       const tp = g.createLinearGradient(0, -0.26, 0, 0.14);
@@ -546,7 +546,7 @@ export default {
         for (let k = 1; k <= 12; k++) g.lineTo(-BW - 0.1 + (k / 12) * (BW * 2 + 0.2), y + Math.sin(k * 1.3 + i) * 0.006);
         g.stroke();
       }
-      // 幾道刀痕
+      // A few knife marks
       g.strokeStyle = 'rgba(255,226,190,0.13)';
       g.lineWidth = 0.008;
       for (let i = 0; i < 9; i++) {
@@ -558,7 +558,7 @@ export default {
         g.stroke();
       }
       g.restore();
-      // 前緣的倒角亮線
+      // Bevel highlight along the front edge
       g.beginPath();
       g.moveTo(-BW, 0.135);
       g.lineTo(BW, 0.135);
@@ -600,7 +600,7 @@ export default {
       removeHint = api.hint({ x: sx(0.55), y: sy(-2.1), toX: sx(-0.35), toY: sy(-0.05) });
     };
 
-    /* ---------- 切片 ---------- */
+    /* ---------- Slices ---------- */
     const physPts = (poly) => {
       if (poly.length <= 12) return poly;
       const keep = new Set();
@@ -654,7 +654,7 @@ export default {
 
     const countPieces = () => pieces.filter((p) => p.area >= fruit.area * 0.03).length;
 
-    // 沿區域座標中的直線 (a, b) 把一片切成兩片
+    // Split one slice into two along the line (a, b) in local coords
     const cut = (pc, a, b) => {
       let dx = b.x - a.x;
       let dy = b.y - a.y;
@@ -686,13 +686,13 @@ export default {
         const c = centroid(poly);
         const local = poly.map((p) => ({ x: p.x - c.x, y: p.y - c.y, cut: p.cut }));
         const wc = { x: pos.x + Math.cos(ang) * c.x - Math.sin(ang) * c.y, y: pos.y + Math.sin(ang) * c.x + Math.cos(ang) * c.y };
-        // 高瘦的切片往外倒
+        // Tall, thin slices topple outward
         const tip = s * Math.sign(wn.x || 1) * (Math.abs(wn.x) > 0.5 ? 2.2 : 0.6);
         made.push(makePiece(local, { x: pc.off.x + c.x, y: pc.off.y + c.y }, wc.x, wc.y, ang,
           Vec2(vel.x + wn.x * push * s, vel.y + wn.y * push * s - 0.6), w + tip));
       }
 
-      // 切口的閃光（以切線與原片中心的投影點為中心）
+      // Flash along the cut (centered on the original slice's center projected onto the cut line)
       const cw = centroid(pc.poly);
       const along = (cw.x - a.x) * dx + (cw.y - a.y) * dy;
       const pa = toWorldRaw(pos, ang, a.x + dx * along, a.y + dy * along);
@@ -728,9 +728,9 @@ export default {
       if (!a || !take(0.5)) return;
       const t = a.currentTime;
       const size = clamp(Math.sqrt(pc.area / fruit.area), 0.2, 1);
-      // 2ms 寬頻斷裂 click
+      // 2ms broadband snap click
       grain(a, t, 'highpass', 1200, 0.7, soft ? 0.35 : 0.7, 0.002);
-      // 細碎裂紋
+      // Fine crackle
       for (let i = 0; i < 4; i++) grain(a, t + 0.002 + Math.random() * 0.03, 'bandpass', rand(3500, 7000), 3, rand(0.05, 0.16), rand(0.004, 0.01));
       glass(a, t + 0.001, Math.min(4200, rand(2100, 2700) / Math.sqrt(size)), soft ? 0.6 : 1, rand(0.06, 0.08));
     };
@@ -750,7 +750,7 @@ export default {
       const f = clamp(2600 / Math.sqrt(size), 2400, 6000) * rand(0.95, 1.06);
       glass(a, t, f, 0.25 + 0.55 * k, other ? 0.03 : 0.022);
       grain(a, t, 'bandpass', other ? 5200 : 2600, 2, 0.06 + 0.18 * k, 0.006);
-      if (!other) mode(a, t, rand(320, 420), 0.012, 0.12 * k); // 木頭砧板的悶響
+      if (!other) mode(a, t, rand(320, 420), 0.012, 0.12 * k); // dull thud of the wooden board
     };
 
     const fresh = new Set();
@@ -785,7 +785,7 @@ export default {
       }
     });
 
-    /* ---------- 回合 ---------- */
+    /* ---------- Rounds ---------- */
     const nextFruit = () => {
       round++;
       const kind = order[round];
@@ -811,7 +811,7 @@ export default {
       api.sfx.swish({ dur: 0.35, gain: 0.35, from: 900, to: 2400 });
     };
 
-    /* ---------- 指標 ---------- */
+    /* ---------- Pointer ---------- */
     let held = false;
     let last = null;
     let downAt = null;
@@ -895,7 +895,7 @@ export default {
           const l = toLocal(pc, w.x, w.y);
           if (!inside(pc.poly, l.x, l.y, pc.sgn)) continue;
           if (tap) {
-            // 點一下：從上往下直直切一刀
+            // Tap: make a straight cut from top to bottom
             const top = toLocal(pc, w.x, w.y - 1);
             doCut(pc, top, l);
             break;
@@ -908,7 +908,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const polyPath = (poly) => {
       ctx.beginPath();
       poly.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
@@ -916,7 +916,7 @@ export default {
     };
 
     const drawShadow = (x, y, ang, pc, tint, alpha) => {
-      // 找出最低點與左右範圍
+      // Find the lowest point and the left/right extent
       let minX = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
@@ -945,7 +945,7 @@ export default {
       ctx.beginPath();
       ctx.arc(cx, sy(0.02), hw, 0, Math.PI * 2);
       ctx.fill();
-      // 玻璃透光在影子裡的彩色光斑
+      // Colored light spots in the shadow from light passing through the glass
       const cg = ctx.createRadialGradient(cx + hw * 0.15, sy(0.02), 0, cx + hw * 0.15, sy(0.02), hw * 0.6);
       cg.addColorStop(0, `rgba(${tint[0]},${tint[1]},${tint[2]},${0.38 * k})`);
       cg.addColorStop(1, `rgba(${tint[0]},${tint[1]},${tint[2]},0)`);
@@ -966,7 +966,7 @@ export default {
       ctx.save();
       ctx.clip();
       ctx.drawImage(f.tex, -pc.off.x - f.R, -pc.off.y - f.R, f.R * 2, f.R * 2);
-      // 新切面：沿著切口一條亮帶與銳利的亮邊
+      // Fresh cut face: a bright band along the cut and a sharp bright edge
       ctx.lineCap = 'round';
       for (let pass = 0; pass < 2; pass++) {
         ctx.beginPath();
@@ -1001,7 +1001,7 @@ export default {
         const p = pc.body.getPosition();
         drawPiece(p.x, p.y, pc.body.getAngle(), pc, fruit);
       }
-      // 正在劃的刀痕
+      // Knife stroke in progress
       if (held) {
         for (const pc of pieces) {
           if (!pc.entry) continue;
@@ -1014,7 +1014,7 @@ export default {
           ctx.stroke();
         }
       }
-      // 切開瞬間的光
+      // Flash at the moment of cutting
       for (const f of flashes) {
         const k = 1 - f.t;
         const len = f.len * S * 0.7;
@@ -1047,7 +1047,7 @@ export default {
         ctx.fill();
         ctx.restore();
       }
-      // 刀光拖尾
+      // Knife light trail
       const now = performance.now();
       const tr = trail.filter((q) => now - q.t < 110);
       if (tr.length > 1) {
@@ -1064,7 +1064,7 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     layout();
     const offResize = v.onResize(layout);
     nextFruit();
@@ -1079,7 +1079,7 @@ export default {
       }
       if (n === 4) acc = 0;
 
-      // 刀在玻璃裡的摩擦聲
+      // Friction sound of the knife moving through glass
       insideAny = false;
       if (held && last) {
         for (const pc of pieces) {

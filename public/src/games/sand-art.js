@@ -1,29 +1,29 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 倒彩沙瓶：按住的位置從上方倒出彩沙，顏色慢慢變，沙在瓶裡堆出一層層沙丘；倒滿後軟木塞自己塞上。
+// Sand art bottle: colored sand pours from above wherever you hold, slowly shifting color and piling into layered dunes in the bottle; once it is full, the cork pops in on its own.
 
 const TOP = 76;
-const GOAL = 0.93; // 瓶內九成三有沙就算滿
+const GOAL = 0.93; // The bottle counts as full at 93% sand
 const SAND = 2;
 const WALL = 1;
 
-// 柔和的彩沙色票
+// Soft sand color swatches
 const SANDS = [
-  [198, 116, 82], // 赤陶
-  [216, 168, 82], // 赭黃
-  [229, 210, 168], // 細沙
-  [146, 176, 138], // 鼠尾草
-  [98, 144, 142], // 灰青
-  [116, 138, 168], // 霧藍
-  [146, 110, 142], // 乾燥梅
-  [218, 158, 142], // 玫瑰
-  [240, 229, 206], // 奶油
-  [96, 88, 82], // 炭灰
+  [198, 116, 82], // Terracotta
+  [216, 168, 82], // Ochre
+  [229, 210, 168], // Fine sand
+  [146, 176, 138], // Sage
+  [98, 144, 142], // Slate teal
+  [116, 138, 168], // Misty blue
+  [146, 110, 142], // Dried plum
+  [218, 158, 142], // Rose
+  [240, 229, 206], // Cream
+  [96, 88, 82], // Charcoal
 ];
 
 const smooth = (t) => t * t * (3 - 2 * t);
 
-// 粉紅雜訊（Paul Kellet），做沙流的底聲
+// Pink noise (Paul Kellet) for the base sound of the sand stream
 function pinkBuffer(ac) {
   const n = ac.sampleRate * 2;
   const buf = ac.createBuffer(1, n, ac.sampleRate);
@@ -52,36 +52,36 @@ function whiteBuffer(ac) {
 
 export default {
   id: 'sand-art',
-  label: '倒彩沙瓶',
+  label: 'Sand art bottle',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 4h10v6H19z" opacity=".6"/><path d="M18 10v4l-5 5v19a5 5 0 0 0 5 5h12a5 5 0 0 0 5-5V19l-5-5v-4"/><path d="M13 29c4-3 7 1 11-1s7-3 11 0" opacity=".55"/><path d="M13 36c5 1 8-3 12-2s6 1 10-1" opacity=".35"/></svg>`,
 
   mount(stage, api) {
     const bottomPad = 22 + safeInsets().bottom;
-    const bg = makeCanvas(stage); // 桌面、瓶子後壁與影子
-    const sandEl = document.createElement('canvas'); // 沙的格點，CSS 放大成顆粒
+    const bg = makeCanvas(stage); // Table, back wall of the bottle, and shadow
+    const sandEl = document.createElement('canvas'); // Sand grid; CSS scales it up into grains
     sandEl.style.position = 'absolute';
     sandEl.style.pointerEvents = 'none';
     sandEl.style.imageRendering = 'pixelated';
     stage.append(sandEl);
-    const fg = makeCanvas(stage); // 玻璃正面、軟木塞，也負責接收指標
+    const fg = makeCanvas(stage); // Front glass and cork; also receives pointer events
 
-    /* ---------- 格點與瓶形：依進場畫面決定，之後只縮放 ---------- */
+    /* ---------- Grid and bottle shape: set from the initial screen, only scaled afterward ---------- */
     const aw0 = fg.w - 32;
     const ah0 = fg.h - TOP - bottomPad;
-    const ratio = clamp((ah0 * 0.78) / (aw0 * 0.7), 1.1, 1.9); // 瓶內高寬比
+    const ratio = clamp((ah0 * 0.78) / (aw0 * 0.7), 1.1, 1.9); // Inner height-to-width ratio
     const jarW0 = Math.min(aw0 * 0.74, (ah0 * 0.78) / ratio);
-    const NX = clamp(Math.round(jarW0 / 3.2 / 2) * 2, 80, 136); // 瓶內寬（格）
-    const NYb = Math.round(NX * ratio); // 瓶內高（格）
+    const NX = clamp(Math.round(jarW0 / 3.2 / 2) * 2, 80, 136); // Inner width (cells)
+    const NYb = Math.round(NX * ratio); // Inner height (cells)
     const cs0 = jarW0 / (NX + 4);
-    const TA = Math.max(Math.round(NYb * 0.15), Math.round((ah0 - (NYb + 2) * cs0) / cs0)); // 瓶口上方的空中
-    const M = Math.round(NX * 0.45); // 瓶外桌面
+    const TA = Math.max(Math.round(NYb * 0.15), Math.round((ah0 - (NYb + 2) * cs0) / cs0)); // Open air above the bottle mouth
+    const M = Math.round(NX * 0.45); // Table space outside the bottle
     const GX = NX + 4 + 2 * M;
     const GY = TA + NYb + 2;
     const X0 = M + 2;
-    const NW = Math.round((NX * 0.66) / 2) * 2; // 瓶頸寬
-    const NK = Math.round(NYb * 0.05); // 瓶頸高
-    const SH = Math.round(NYb * 0.08); // 瓶肩高
-    const RC = Math.round(NX * 0.17); // 瓶底圓角
+    const NW = Math.round((NX * 0.66) / 2) * 2; // Neck width
+    const NK = Math.round(NYb * 0.05); // Neck height
+    const SH = Math.round(NYb * 0.08); // Shoulder height
+    const RC = Math.round(NX * 0.17); // Bottom corner radius
     const inset = (r) => (r < NK ? (NX - NW) / 2 : r < NK + SH ? ((NX - NW) / 2) * (1 - smooth((r - NK) / SH)) : 0);
     const isIn = (xr, r) => {
       if (r < 0 || r >= NYb) return false;
@@ -108,7 +108,7 @@ export default {
       }
     }
     const IN = Int32Array.from(inList);
-    // 玻璃壁：瓶內往外兩格（瓶口開著）
+    // Glass wall: two cells out from the interior (the mouth stays open)
     for (let y = TA; y < GY; y++) {
       for (let x = 0; x < GX; x++) {
         const i = y * GX + x;
@@ -133,7 +133,7 @@ export default {
     const img = sctx.createImageData(GX, GY);
     const pix = new Uint32Array(img.data.buffer);
 
-    /* ---------- 落沙模擬 ---------- */
+    /* ---------- Falling sand simulation ---------- */
     let active = new Uint8Array(GY);
     let next = new Uint8Array(GY);
     let flip = 0;
@@ -163,7 +163,7 @@ export default {
           const x = ltr ? k : GX - 1 - k;
           const i = row + x;
           if (cell[i] !== SAND) continue;
-          // 往下掉，一步最多三格
+          // Fall down, at most three cells per step
           let j = i;
           let yy = y;
           while (yy - y < 3 && yy < GY - 2 && cell[j + GX] === 0) {
@@ -176,7 +176,7 @@ export default {
             moving++;
             continue;
           }
-          // 斜下滑：45 度；偶爾多滑一格讓坡度柔一點
+          // Slide diagonally at 45°; occasionally slide one extra cell to soften the slope
           const d = Math.random() < 0.5 ? -1 : 1;
           let moved = false;
           for (const s of [d, -d]) {
@@ -195,7 +195,7 @@ export default {
               moved = true;
             }
           }
-          // 上面還壓著沙卻動不了（沙柱塞住）：往這一列已經掃過的那一側讓一格，沙柱才會塌成沙丘
+          // Stuck with sand still on top (a jammed column): shift one cell toward the side this row has already scanned, so the column collapses into a dune
           if (!moved && y > 0 && cell[i - GX] === SAND) {
             const s = ltr ? -1 : 1;
             const nx = x + s;
@@ -213,14 +213,14 @@ export default {
       [active, next] = [next, active];
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let cs = 1;
     let ox = 0;
     let oy = 0;
     const X = (gx) => ox + gx * cs;
     const Y = (gy) => oy + gy * cs;
 
-    // 瓶子輪廓：grow = 往外擴幾格（0 內壁、2 外壁）
+    // Bottle outline: grow = cells to expand outward (0 inner wall, 2 outer wall)
     const jarPath = (grow) => {
       const p = new Path2D();
       const xl = (r) => X(X0 + inset(r) - grow);
@@ -236,7 +236,7 @@ export default {
     let innerP = null;
     let outerP = null;
 
-    // 軟木塞上的斑點
+    // Speckles on the cork
     const corkDots = Array.from({ length: 34 }, () => ({ x: rand(0.06, 0.94), y: rand(0.1, 0.95), r: rand(0.012, 0.03), d: Math.random() < 0.7 }));
 
     const drawBg = () => {
@@ -244,13 +244,13 @@ export default {
       bg.clear();
       const tableY = Y(GY);
       const jx = X(X0 + NX / 2);
-      // 桌燈從左上打過來的光暈
+      // Glow from a desk lamp at the top-left
       const lamp = g.createRadialGradient(jx - NX * cs * 0.4, Y(TA) - NYb * cs * 0.1, 0, jx, tableY - NYb * cs * 0.5, Math.max(bg.w, bg.h) * 0.7);
       lamp.addColorStop(0, 'rgba(255,226,180,0.07)');
       lamp.addColorStop(1, 'rgba(255,226,180,0)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, bg.w, bg.h);
-      // 桌面
+      // Table
       const tb = g.createLinearGradient(0, tableY, 0, bg.h);
       tb.addColorStop(0, '#2c2620');
       tb.addColorStop(1, '#171411');
@@ -258,7 +258,7 @@ export default {
       g.fillRect(0, tableY, bg.w, bg.h - tableY);
       g.fillStyle = 'rgba(255,232,200,0.06)';
       g.fillRect(0, tableY, bg.w, 1);
-      // 瓶子影子
+      // Bottle shadow
       const sw = NX * cs * 0.75;
       const sh = g.createRadialGradient(jx + sw * 0.15, tableY + 2, 0, jx + sw * 0.15, tableY + 2, sw);
       sh.addColorStop(0, 'rgba(0,0,0,0.5)');
@@ -270,7 +270,7 @@ export default {
       g.fillStyle = sh;
       g.fillRect(jx - sw * 1.2, tableY - sw, sw * 2.6, sw * 2);
       g.restore();
-      // 瓶子後壁：微微的玻璃色與內側反光
+      // Back wall: a faint glass tint and inner reflections
       g.fillStyle = 'rgba(214,232,226,0.045)';
       g.fill(innerP);
       g.save();
@@ -285,7 +285,7 @@ export default {
       g.restore();
     };
 
-    // 軟木塞：上寬下窄，頂面是淺色橢圓
+    // Cork: wider at the top than the bottom, with a light ellipse on top
     const drawCork = (g, { y, a }) => {
       const nw = NW * cs;
       const cw = nw * 1.06;
@@ -331,7 +331,7 @@ export default {
       g.restore();
     };
 
-    // 玻璃正面：壁厚、邊線、圓柱的明暗與反光；收尾時加上軟木塞與一道掃光
+    // Front glass: wall thickness, edges, cylinder shading and reflections; the ending adds the cork and a sweeping glint
     const drawFront = (cork, shine) => {
       const g = fg.ctx;
       fg.clear();
@@ -339,7 +339,7 @@ export default {
       const w = NX * cs;
       const y0 = Y(TA);
       const h = NYb * cs;
-      // 圓柱明暗：左亮右暗，蓋在沙上
+      // Cylinder shading over the sand: light on the left, dark on the right
       g.save();
       g.clip(innerP);
       const cyl = g.createLinearGradient(x0, 0, x0 + w, 0);
@@ -350,7 +350,7 @@ export default {
       cyl.addColorStop(1, 'rgba(10,6,2,0.34)');
       g.fillStyle = cyl;
       g.fillRect(x0, y0, w, h);
-      // 直向的反光條
+      // Vertical highlight strips
       const strip = (sx, sw, a) => {
         const s = g.createLinearGradient(0, y0, 0, y0 + h);
         s.addColorStop(0, 'rgba(255,252,246,0)');
@@ -364,7 +364,7 @@ export default {
       strip(x0 + w * 0.17, Math.max(1, w * 0.012), 0.14);
       strip(x0 + w * 0.88, Math.max(1.5, w * 0.022), 0.12);
       g.restore();
-      // 玻璃壁
+      // Glass wall
       const ring = new Path2D();
       ring.addPath(outerP);
       ring.addPath(innerP);
@@ -376,7 +376,7 @@ export default {
       g.lineWidth = 1;
       g.strokeStyle = 'rgba(228,242,238,0.16)';
       g.stroke(innerP);
-      // 厚瓶底
+      // Thick bottle base
       g.save();
       g.clip(outerP);
       const base = g.createLinearGradient(0, Y(GY - 2.5), 0, Y(GY));
@@ -385,7 +385,7 @@ export default {
       g.fillStyle = base;
       g.fillRect(x0 - 3 * cs, Y(GY - 3), w + 6 * cs, 3 * cs);
       g.restore();
-      // 瓶口的唇邊
+      // Lip around the mouth
       const lipR = Math.max(2, cs * 1.6);
       for (const lx of [X(X0 + inset(0) - 1), X(X0 + NX - inset(0) + 1)]) {
         g.beginPath();
@@ -417,7 +417,7 @@ export default {
       return { seat: Y(TA) - ch * 0.42, ch };
     };
 
-    /* ---------- 聲音：粉紅雜訊沙流 + 一顆顆的顆粒聲 ---------- */
+    /* ---------- Sound: pink-noise sand stream + individual grain ticks ---------- */
     let snd = null;
     const initSound = () => {
       if (snd) return;
@@ -430,7 +430,7 @@ export default {
       bp.type = 'bandpass';
       bp.frequency.value = 2600;
       bp.Q.value = 0.75;
-      const lo = ac.createBiquadFilter(); // 沙落在沙上，低一點的沙沙聲
+      const lo = ac.createBiquadFilter(); // Sand landing on sand: a lower hiss
       lo.type = 'bandpass';
       lo.frequency.value = 900;
       lo.Q.value = 0.9;
@@ -462,7 +462,7 @@ export default {
       snd.live++;
       s.onended = () => { snd.live--; g.disconnect(); };
     };
-    // 沙剛落到空瓶底時，玻璃輕輕地響
+    // The glass tinks softly when sand first hits the empty bottom
     const glassTink = () => {
       if (!snd || snd.ac.state !== 'running') return;
       const { ac } = snd;
@@ -482,10 +482,10 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let pid = null;
     let pourX = X0 + NX / 2;
-    let rate = 0; // 0→1 的流量
+    let rate = 0; // Flow rate from 0 to 1
     let spawnAcc = 0;
     let phase = rand(0, 1);
     const order = shuffle(SANDS);
@@ -544,7 +544,7 @@ export default {
       return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
     };
 
-    // 指標 x → 格座標，只在畫面看得到的範圍內倒
+    // Pointer x → grid coordinate, limited to the visible part of the screen
     const toGrid = (p) => clamp((p.x - ox) / cs, Math.max(1, -ox / cs + 1), Math.min(GX - 2, (fg.w - ox) / cs - 1));
 
     const offPointer = onPointer(fg.canvas, {
@@ -569,7 +569,7 @@ export default {
 
     layout();
     const offResize = fg.onResize(layout);
-    const perSec = IN.length / 21; // 一直按著大約二十秒倒滿
+    const perSec = IN.length / 21; // Holding continuously fills the bottle in about twenty seconds
 
     const stopLoop = loop((dt) => {
       frame++;
@@ -583,7 +583,7 @@ export default {
         let tries = 0;
         while (spawnAcc >= 1 && tries++ < 60) {
           const x = clamp(Math.round(pourX + (Math.random() + Math.random() - 1) * 2.2), 0, GX - 1);
-          const y = (Math.random() * 3 * steps0) | 0; // 一幀落 3×步數 格，出生列要蓋滿才不會斷成虛線
+          const y = (Math.random() * 3 * steps0) | 0; // Sand falls 3×steps cells per frame; the spawn rows must be fully covered or the stream breaks into a dotted line
           const i = y * GX + x;
           if (cell[i] === 0) {
             cell[i] = SAND;
@@ -595,7 +595,7 @@ export default {
         if (tries >= 60) spawnAcc = Math.min(spawnAcc, 4);
       }
 
-      // 一幀跑幾步跟著 dt，掉幀時沙一樣落得快
+      // Steps per frame follow dt, so sand falls just as fast when frames drop
       let busy = false;
       const steps = steps0;
       for (let s = 0; s < steps; s++) {
@@ -615,7 +615,7 @@ export default {
         }
       }
 
-      // 聲音：底聲跟流量，顆粒聲跟停下來的顆數
+      // Sound: the base sound follows flow rate; grain ticks follow how many grains came to rest
       if (snd) {
         const now = snd.ac.currentTime;
         const inJar = pourX > X0 && pourX < X0 + NX;
@@ -634,7 +634,7 @@ export default {
 
       if (finishing && fin < 1.4) {
         fin += dt;
-        // 軟木塞往下壓：瓶口上方冒出來的沙被推掉
+        // The cork presses down and pushes away sand heaped above the mouth
         const { seat, ch } = corkGeom();
         const k = clamp(fin / 0.45, 0, 1);
         const cy = lerp(seat - ch * 2.4, seat, reducedMotion ? 1 : ease.outBack(k)) + ch * 0.9;

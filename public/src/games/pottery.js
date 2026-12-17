@@ -1,37 +1,37 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 拉坯：轉盤上一團濕泥，手指在泥的兩側拖曳塑形（自動左右對稱）。
-// 往內壓變細、變高，往外拉變寬、變矮；拉到夠高就自動上釉、出現光澤。
+// Pottery wheel: a lump of wet clay sits on the wheel; drag a finger along either side of it to shape it (left and right mirror each other automatically).
+// Pushing in makes it thinner and taller, pulling out makes it wider and shorter; once it is tall enough it gets a glaze and starts to shine.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const K = 0.2; // 略俯視：圓投影成橢圓的扁率
-const NP = 72; // 輪廓取樣數
-const NR = 512; // 拉坯紋查表解析度
+const K = 0.2; // slightly top-down view: how much a circle flattens when projected to an ellipse
+const NP = 72; // number of profile samples
+const NR = 512; // resolution of the throwing-ring lookup table
 const TW = 256;
 const TH = 96;
-const R_MIN = 0.3; // 以初始半徑為單位
+const R_MIN = 0.3; // in units of the starting radius
 const R_MAX = 1.62;
 const H0 = 1.15;
 const H_GOAL = 2.05;
 const H_CAP = 2.4;
 const WALL = 0.17;
-const RING = 0.09; // 拉坯紋間距
-const SPIN = TAU * 1.45; // 轉盤角速度
+const RING = 0.09; // spacing between throwing rings
+const SPIN = TAU * 1.45; // wheel angular speed
 
 const CLAYS = [
-  { wet: [122, 80, 60], fired: [184, 116, 80] }, // 紅土
-  { wet: [128, 117, 104], fired: [204, 190, 166] }, // 灰白陶土
+  { wet: [122, 80, 60], fired: [184, 116, 80] }, // red clay
+  { wet: [128, 117, 104], fired: [204, 190, 166] }, // off-white stoneware clay
 ];
 const GLAZES = [
-  { c: [134, 166, 136], pool: [74, 106, 86], brk: [200, 216, 188] }, // 青瓷
-  { c: [56, 37, 27], pool: [26, 17, 12], brk: [182, 108, 54] }, // 天目
-  { c: [228, 220, 202], pool: [190, 176, 150], brk: [244, 210, 176] }, // 志野白
-  { c: [104, 138, 166], pool: [60, 86, 118], brk: [192, 208, 216] }, // 鈞藍
-  { c: [170, 104, 48], pool: [100, 54, 24], brk: [226, 178, 118] }, // 琥珀
+  { c: [134, 166, 136], pool: [74, 106, 86], brk: [200, 216, 188] }, // celadon
+  { c: [56, 37, 27], pool: [26, 17, 12], brk: [182, 108, 54] }, // tenmoku
+  { c: [228, 220, 202], pool: [190, 176, 150], brk: [244, 210, 176] }, // shino white
+  { c: [104, 138, 166], pool: [60, 86, 118], brk: [192, 208, 216] }, // jun blue
+  { c: [170, 104, 48], pool: [100, 54, 24], brk: [226, 178, 118] }, // amber
 ];
 
-// 濕泥聲（棕雜訊低通，跟著轉盤節奏起伏）+ 轉盤低頻嗡嗡聲
+// Wet clay sound (low-passed brown noise that swells with the wheel's rhythm) + a low wheel hum
 function makeSound() {
   const ac = audioContext();
   const out = audioOut();
@@ -50,7 +50,7 @@ function makeSound() {
   const nodes = [];
   const mk = (n) => (nodes.push(n), n);
 
-  // 泥
+  // Clay
   const src = mk(ac.createBufferSource());
   src.buffer = brown;
   src.loop = true;
@@ -71,7 +71,7 @@ function makeSound() {
   src.start(now, Math.random());
   lfo.start(now);
 
-  // 轉盤馬達
+  // Wheel motor
   const o1 = mk(ac.createOscillator());
   o1.frequency.value = 52;
   const o2 = mk(ac.createOscillator());
@@ -105,7 +105,7 @@ function makeSound() {
       lfo.frequency.setTargetAtTime((SPIN / TAU) * k, t, 0.3);
       hum.gain.setTargetAtTime(0.07 * k, t, 0.3);
     },
-    // 濕濕的一聲：短雜訊掃過帶通 + 低頻一下
+    // A wet squelch: short noise swept through a bandpass + a low thump
     squelch(gain = 1) {
       if (ac.state !== 'running' || voices > 10) return;
       const t = ac.currentTime;
@@ -149,7 +149,7 @@ const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 
 export default {
   id: 'pottery',
-  label: '拉坯',
+  label: 'Pottery wheel',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9h12M19 9c0 6-7 9-7 18s5 9 5 9h14s5 0 5-9-7-12-7-18"/><path d="M17 20h14M14 28h20" opacity=".45"/><ellipse cx="24" cy="39" rx="17" ry="4"/></svg>`,
 
   mount(stage, api) {
@@ -157,30 +157,30 @@ export default {
     const clay = CLAYS[Math.floor(rnd() * CLAYS.length)];
     const glaze = GLAZES[Math.floor(rnd() * GLAZES.length)];
 
-    const bgv = makeCanvas(stage); // 轉盤、泥水盆：只在版面改變時重畫
+    const bgv = makeCanvas(stage); // wheel and slurry basin: redrawn only when the layout changes
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    /* ---------- 泥的狀態（單位：初始半徑） ---------- */
+    /* ---------- Clay state (in units of the starting radius) ---------- */
     const prof = new Float32Array(NP);
     const lump1 = rand(0.015, 0.035);
     const lump2 = rand(0, TAU);
-    const amp = new Float32Array(NP); // 拉坯紋深度
+    const amp = new Float32Array(NP); // throwing-ring depth
     for (let i = 0; i < NP; i++) {
       const u = i / (NP - 1);
       const sh = u > 0.72 ? 1 - 0.42 * ((u - 0.72) / 0.28) ** 2 : 1;
       prof[i] = (1.02 + 0.05 * Math.sin(u * 3.1) + lump1 * Math.sin(u * 9 + lump2)) * sh;
     }
     let H = H0;
-    let Ht = H0; // 體積守恆算出的高度，H 慢慢跟上
+    let Ht = H0; // height from volume conservation; H slowly catches up
     const vol = () => {
       let s = 0;
       for (let i = 0; i < NP; i++) s += prof[i] * prof[i];
       return s / NP;
     };
     const V0 = H * vol();
-    let open = 0; // 中間開孔的程度
-    let wob = reducedMotion ? 0 : 0.085; // 還沒定中心時的偏擺
+    let open = 0; // how far the center is opened
+    let wob = reducedMotion ? 0 : 0.085; // wobble before the clay is centered
     let theta = 0;
     let omega = SPIN;
     let work = 0;
@@ -193,7 +193,7 @@ export default {
     };
     const wobAt = (u) => wob * (0.35 + 0.65 * u) * Math.sin(theta + u * 1.3);
 
-    // 泥面紋理：轉動時流過的泥漿條紋與砂粒
+    // Clay surface texture: slurry streaks and grit that flow past as it turns
     const TEX = new Float32Array(TW * TH).fill(1);
     const WET = new Float32Array(TW * TH).fill(1);
     for (let n = 0; n < 90; n++) {
@@ -217,7 +217,7 @@ export default {
       const k = (rnd() * TW * TH) | 0;
       TEX[k] *= rnd() < 0.6 ? 0.88 : 1.07;
     }
-    // 釉的下緣（每個角度不同，偶爾有一道往下流的釉滴）
+    // Lower edge of the glaze (different at each angle, sometimes with a drip running down)
     const GL = new Float32Array(TW);
     const drips = Array.from({ length: 5 }, () => [rnd() * TAU, 0.03 + rnd() * 0.05]);
     const gp = rnd() * TAU;
@@ -231,10 +231,10 @@ export default {
       GL[i] = u;
     }
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let cx = 0;
     let baseY = 0;
-    let S = 1; // 1 單位 = S px
+    let S = 1; // 1 unit = S px
     let Rw = 1;
     let panD = 1;
     let cs = 1;
@@ -274,13 +274,13 @@ export default {
       if (!touched) showHint();
     };
 
-    // 轉盤與泥水盆（靜態）
+    // Wheel and slurry basin (static)
     const drawWheel = () => {
       const g = bgv.ctx;
       bgv.clear();
       const pr = Rw * 1.34;
       const py = baseY + 8;
-      // 地上的影子與機身
+      // Shadow on the ground and the machine body
       const body = g.createLinearGradient(0, py, 0, bgv.h);
       body.addColorStop(0, 'rgba(10,9,8,0.75)');
       body.addColorStop(1, 'rgba(10,9,8,0)');
@@ -291,7 +291,7 @@ export default {
       g.lineTo(cx + pr * 0.7, bgv.h);
       g.lineTo(cx - pr * 0.7, bgv.h);
       g.fill();
-      // 盆外壁
+      // Outer wall of the basin
       const wall = g.createLinearGradient(cx - pr, 0, cx + pr, 0);
       wall.addColorStop(0, '#24211e');
       wall.addColorStop(0.35, '#4a453f');
@@ -304,7 +304,7 @@ export default {
       g.ellipse(cx, py + panD, pr * 0.94, pr * K * 0.94, 0, Math.PI, 0, true);
       g.closePath();
       g.fill();
-      // 盆內：泥水
+      // Inside the basin: slurry
       g.fillStyle = '#1a1714';
       g.beginPath();
       g.ellipse(cx, py, pr, pr * K, 0, 0, TAU);
@@ -316,7 +316,7 @@ export default {
       g.beginPath();
       g.ellipse(cx, py + 2, pr * 0.93, pr * K * 0.86, 0, 0, TAU);
       g.fill();
-      // 盆口
+      // Basin rim
       g.lineWidth = Math.max(2, pr * 0.03);
       const lip = g.createLinearGradient(cx - pr, 0, cx + pr, 0);
       lip.addColorStop(0, '#3c3832');
@@ -326,7 +326,7 @@ export default {
       g.beginPath();
       g.ellipse(cx, py, pr, pr * K, 0, 0, TAU);
       g.stroke();
-      // 轉盤側面
+      // Side of the wheel
       const tw = Rw * 0.09;
       const side = g.createLinearGradient(cx - Rw, 0, cx + Rw, 0);
       side.addColorStop(0, '#4a4640');
@@ -340,7 +340,7 @@ export default {
       g.ellipse(cx, baseY + tw, Rw, Rw * K, 0, Math.PI, 0, true);
       g.closePath();
       g.fill();
-      // 轉盤上面：沾了泥漿的金屬
+      // Top of the wheel: metal smeared with slurry
       const top = g.createLinearGradient(cx - Rw, baseY - Rw * K, cx + Rw, baseY + Rw * K);
       top.addColorStop(0, '#9b948a');
       top.addColorStop(0.5, '#827b71');
@@ -369,7 +369,7 @@ export default {
       g.stroke();
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     const ptrs = new Map();
     let touched = false;
     let removeHint = null;
@@ -421,7 +421,7 @@ export default {
       doneTimer = setTimeout(() => api.done(), 900);
     };
 
-    // 手指塑形：手指到中心軸的距離就是這個高度想要的半徑
+    // Shaping by finger: the finger's distance from the center axis is the radius wanted at that height
     const shape = (dt) => {
       let level = 0;
       let move = 0;
@@ -446,7 +446,7 @@ export default {
         q.sp = lerp(q.sp, sp, 0.3);
         level = Math.max(level, 0.32 + 0.5 * press + clamp(q.sp / (S * 8), 0, 0.3));
         move = Math.max(move, press);
-        // 甩出來的泥漿
+        // Slurry flung off
         if (drops.length < 50 && Math.random() < dt * (3 + 14 * press)) {
           const yy = baseY - uc * H * S;
           const side = Math.random() < 0.6 ? -1 : 1;
@@ -461,7 +461,7 @@ export default {
         }
       }
       if (ptrs.size) {
-        // 平滑：亂捏也會收成順的曲線
+        // Smoothing: even random pinching settles into a smooth curve
         for (let pass = 0; pass < 2; pass++) {
           let prev = prof[0];
           for (let i = 1; i < NP - 1; i++) {
@@ -471,7 +471,7 @@ export default {
           }
         }
         for (let i = 0; i < NP; i++) prof[i] = clamp(prof[i], R_MIN, R_MAX);
-        // 底部黏在轉盤上，不會比上面窄太多
+        // The bottom sticks to the wheel and cannot get much narrower than the part above it
         prof[0] = Math.max(prof[0], prof[2] * 0.92, 0.55);
         prof[1] = Math.max(prof[1], prof[2] * 0.95);
         Ht = clamp(V0 / vol(), H0 * 0.5, H_CAP);
@@ -482,7 +482,7 @@ export default {
       return [level, move];
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const Lx = -0.5;
     const Ly = 0.55;
     const Lz = 0.67;
@@ -494,20 +494,20 @@ export default {
     const hx = lx / hh;
     const hy = ly / hh;
     const hz = (lz + 1) / hh;
-    const RS = new Float32Array(NR); // 拉坯紋造成的斜率
-    const SL = new Float32Array(NP); // 輪廓斜率 dr/dh
+    const RS = new Float32Array(NR); // slope caused by the throwing rings
+    const SL = new Float32Array(NP); // profile slope dr/dh
 
     const renderClay = () => {
       px32.fill(0);
       const Hs = H * S;
       const rMaxPx = R_MAX * S;
-      // 每幀查表
+      // Lookup table for each frame
       for (let i = 0; i < NP; i++) {
         const a = prof[Math.max(0, i - 1)];
         const b = prof[Math.min(NP - 1, i + 1)];
         SL[i] = ((b - a) / ((Math.min(NP - 1, i + 1) - Math.max(0, i - 1)) / (NP - 1))) / H;
       }
-      const ringK = TAU / (RING * S); // 拉坯紋固定間距，矮胖的形狀也不會擠成一團
+      const ringK = TAU / (RING * S); // Throwing rings keep a fixed spacing, so short, wide shapes do not bunch them up
       for (let j = 0; j < NR; j++) {
         const u = j / (NR - 1);
         const f = u * (NP - 1);
@@ -530,7 +530,7 @@ export default {
         const h0 = baseY - Y;
         if (h0 < -rMaxPx * K - 2 || h0 > Hs + 1) continue;
         const u0 = clamp(h0 / Hs, 0, 1);
-        // 這一列可能看到的最大半徑（往上 K*r 的範圍內）
+        // Largest radius this row could show (within K*r above it)
         const i0 = Math.max(0, Math.floor(u0 * (NP - 1)));
         const i1 = Math.min(NP - 1, Math.ceil(clamp((h0 + rMaxPx * K) / Hs, 0, 1) * (NP - 1)));
         let rr = 0;
@@ -545,7 +545,7 @@ export default {
           const x = bx + (pxi + 0.5) * cs - xc;
           const x2 = x * x;
           if (x2 > (rr + cs) * (rr + cs)) continue;
-          // 從上往下找最靠近鏡頭的表面點：先粗掃再二分
+          // Search from the top down for the surface point closest to the camera: a coarse scan, then bisection
           const span = K * rr;
           const stepH = span / 6;
           let h = -1e9;
@@ -583,7 +583,7 @@ export default {
           const fi = uu * (NP - 1);
           const ii = Math.min(NP - 2, fi | 0);
                     const glazed = u > curtain && u > GL[ti];
-          // 釉會把拉坯紋的溝填平一些
+          // The glaze partly fills the throwing-ring grooves
           const sl = SL[ii] + (SL[ii + 1] - SL[ii]) * (fi - ii) + RS[(uu * (NR - 1)) | 0] * (glazed ? 0.35 : 1);
           const inv = 1 / Math.sqrt(1 + sl * sl);
           const nx = s * inv;
@@ -612,7 +612,7 @@ export default {
             const n8 = n2 * n2 * n2 * n2;
             const n64 = n8 * n8 * n8 * n8 * n8 * n8 * n8 * n8;
             let sp = (n64 * 1.4 + n8 * 0.12) * 255 * (0.25 + 0.75 * gloss);
-            // 窗戶倒影與掃過的光
+            // Window reflection and a sweeping highlight
             const wdw = s + 0.44;
             sp += Math.max(0, 1 - (wdw * wdw) / 0.004) * 150 * gloss * (0.6 + 0.4 * ny + 0.4);
             const sw = s - sweep;
@@ -642,7 +642,7 @@ export default {
       bctx.putImageData(img, 0, 0);
     };
 
-    // 口緣：頂面橢圓、開口與內壁
+    // Rim: the top ellipse, the opening and the inner wall
     const drawTop = () => {
       const Hs = H * S;
       const off = wobAt(1) * S;
@@ -672,14 +672,14 @@ export default {
         ctx.beginPath();
         ctx.ellipse(x, ty + ir * K * 0.15, ir, ir * K, 0, 0, TAU);
         ctx.fill();
-        // 內緣陰影
+        // Shadow on the inner rim
         ctx.strokeStyle = 'rgba(0,0,0,0.35)';
         ctx.lineWidth = Math.max(1, ir * 0.05);
         ctx.beginPath();
         ctx.ellipse(x, ty + ir * K * 0.15, ir, ir * K, 0, Math.PI * 1.05, Math.PI * 1.95);
         ctx.stroke();
       }
-      // 口緣前方的濕亮反光
+      // Wet highlight in front of the rim
       ctx.strokeStyle = glazed ? 'rgba(255,252,244,0.7)' : 'rgba(255,248,236,0.35)';
       ctx.lineWidth = Math.max(1, S * 0.018);
       ctx.beginPath();
@@ -688,7 +688,7 @@ export default {
     };
 
     const drawMarks = () => {
-      // 轉盤上的泥痕跟著轉
+      // Clay marks on the wheel turn with it
       for (let k = 0; k < 5; k++) {
         const a = theta + (k * TAU) / 5 + k * 0.7;
         const rr = Rw * (0.72 + 0.05 * (k % 3));
@@ -703,7 +703,7 @@ export default {
     };
 
     const drawBase = () => {
-      // 泥底的接觸陰影和一圈泥漿
+      // Contact shadow under the clay and a ring of slurry
       const r0 = prof[0] * S;
       const off = wobAt(0) * S;
       const sg = ctx.createRadialGradient(cx + off, baseY, r0 * 0.6, cx + off, baseY, r0 * 1.25);
@@ -769,7 +769,7 @@ export default {
             sound?.squelch(0.3 + 0.6 * press);
             squelchT = rand(0.18, 0.5);
           }
-          // 偏心的泥每轉一圈撞手一下
+          // Off-center clay bumps the hand once per turn
           bumpT += (omega * dt) / Math.PI;
           if (bumpT >= 1) {
             bumpT -= 1;

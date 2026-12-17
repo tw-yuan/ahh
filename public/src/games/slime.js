@@ -1,23 +1,23 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 脆脆史萊姆：一坨半透明、有光澤、裡面包著泡沫珠的史萊姆。
-// 戳、壓、拉（拖曳拉出長絲，放手回縮）；表面的氣泡戳破會「啵」一聲，揉的時候珠子沙沙脆響。
-// 氣泡全破、或揉了大約 25 秒，史萊姆自己收成一團、撒上亮粉。
-// 做法：粒子 + 會斷會長的黏性鍵（拉得長、會慢慢縮回），畫面是低解析度的高度場，用法線算光澤。
+// Crunchy slime: a translucent, glossy blob of slime with foam beads inside.
+// Poke, press, and pull it (drag to stretch out long strands; they shrink back on release). Poking a surface bubble makes a "pop", and kneading makes the beads crackle.
+// Once every bubble has popped, or after about 25 seconds of kneading, the slime gathers itself into a ball and gets a sprinkle of glitter.
+// How it works: particles + sticky bonds that can stretch and break (they lengthen when pulled and slowly shrink back). The image is a low-res height field, with gloss computed from its normals.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const KNEAD_GOAL = 25;
 
 const COLORS = [
-  [104, 202, 170], // 薄荷
-  [240, 150, 122], // 蜜桃
-  [238, 196, 84], // 奶油黃
-  [112, 176, 216], // 霧藍
+  [104, 202, 170], // mint
+  [240, 150, 122], // peach
+  [238, 196, 84], // butter yellow
+  [112, 176, 216], // misty blue
 ];
 const BEADS = ['#fbf7ef', '#f7d9c4', '#f6e7b0', '#d7e8cf', '#fbf7ef'];
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bank = null;
 const ends = [];
@@ -35,7 +35,7 @@ function getBank() {
     for (let i = 0; i < n; i++) d[i] /= pk || 1;
     return buf;
   };
-  // 珠子互相擠到：極短雜訊打進共振（1–4kHz）
+  // Beads pressing together: a very short noise burst into a resonator (1–4kHz)
   const grain = (f, r, te) => mk(0.025, (d, n) => {
     const w = (TAU * f) / sr;
     const c = 2 * r * Math.cos(w);
@@ -49,7 +49,7 @@ function getBank() {
       d[i] = y;
     }
   });
-  // 氣泡破：往上滑的短正弦 + 一點 click
+  // Bubble pop: a short upward-sliding sine + a little click
   const pop = (f0) => mk(0.11, (d, n) => {
     let ph = 0;
     for (let i = 0; i < n; i++) {
@@ -59,7 +59,7 @@ function getBank() {
       d[i] = Math.sin(ph) * Math.min(1, t / 0.002) * Math.exp(-t / 0.035) + click;
     }
   });
-  // 亮粉落下的小叮
+  // Small ding as the glitter falls
   const tink = (f) => mk(0.35, (d, n) => {
     for (let i = 0; i < n; i++) {
       const t = i / sr;
@@ -99,7 +99,7 @@ const pick = (list) => list[(Math.random() * list.length) | 0];
 
 export default {
   id: 'slime',
-  label: '脆脆史萊姆',
+  label: 'Crunchy slime',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 33c-3-6 2-15 10-16 4-6 13-6 16 1 6 1 8 9 4 14-3 5-9 6-14 5-6 2-13 1-16-4z"/><circle cx="20" cy="28" r="2" opacity=".55"/><circle cx="29" cy="24" r="1.5" opacity=".55"/><circle cx="30" cy="32" r="2.5" opacity=".55"/><path d="M38 14c2-3 4-4 6-4" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -108,22 +108,22 @@ export default {
     v.canvas.style.background = 'radial-gradient(75% 55% at 50% 56%, rgba(255,226,180,0.07), rgba(0,0,0,0) 70%)';
     const base = pick(COLORS);
 
-    // 低解析度的史萊姆層
+    // Low-res slime layer
     const low = document.createElement('canvas');
     const lctx = low.getContext('2d');
     let img = null;
     let F = new Float32Array(0);
 
-    let Rs = 100; // 史萊姆半徑
-    let s = 16; // 粒子間距
+    let Rs = 100; // slime radius
+    let s = 16; // particle spacing
     let cx = 0;
     let cy = 0;
-    let cs = 3; // 場格子大小
+    let cs = 3; // field cell size
     let tray = null;
     let beadSpr = [];
     let bubbleSpr = null;
 
-    const P = []; // 粒子 {x,y,ox,oy,vx,vy,rx,ry,nb}
+    const P = []; // particles {x,y,ox,oy,vx,vy,rx,ry,nb}
     let bonds = []; // [i, j, L]
     const beads = [];
     const bubbles = [];
@@ -141,7 +141,7 @@ export default {
     let grainAcc = 0;
     let lastPop = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
@@ -270,7 +270,7 @@ export default {
       bubbleSpr = { c, r: br };
     };
 
-    // 初始一團：六角排列的圓盤，邊緣稍微起伏
+    // Starting blob: a hex-packed disc with a slightly wavy edge
     const init = () => {
       const pts = [];
       const rows = Math.ceil(Rs / (s * 0.866)) + 1;
@@ -289,7 +289,7 @@ export default {
         const p = (Math.random() * P.length) | 0;
         beads.push({ p, dx: rand(-0.4, 0.4) * s, dy: rand(-0.4, 0.4) * s, r: rand(0.2, 0.32) * s, spr: (Math.random() * BEADS.length) | 0 });
       }
-      // 表面的氣泡：挑離中心不同距離的粒子
+      // Surface bubbles: pick particles at different distances from the center
       const cand = P.map((p, i) => i).sort(() => Math.random() - 0.5);
       for (const i of cand) {
         if (bubbles.length >= 11) break;
@@ -306,9 +306,9 @@ export default {
       if (b) removeHint = api.hint({ x: P[b.p].x, y: P[b.p].y });
     };
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
-    // 空間雜湊：找鄰居
+    // Spatial hash for finding neighbors
     let grid = new Map();
     const key = (gx, gy) => gx * 73856093 ^ gy * 19349663;
     const hashAll = (h) => {
@@ -378,13 +378,13 @@ export default {
       }
       hashAll(s);
       for (let it = 0; it < 2; it++) {
-        // 不可壓縮：靠太近就推開
+        // Incompressible: push apart particles that get too close
         for (let i = 0; i < P.length; i++) {
           const p = P[i];
           near(p.x, p.y, s, (j) => {
             if (j <= i) return;
             const q = P[j];
-            // 被手指拎起來的在表面上方，不會把底下的推開
+            // Particles lifted by a finger sit above the surface and don't push away the ones below
             if (p.stuck !== q.stuck) return;
             const dx = q.x - p.x;
             const dy = q.y - p.y;
@@ -398,7 +398,7 @@ export default {
             }
           });
         }
-        // 黏性鍵
+        // Sticky bonds
         for (const b of bonds) {
           const p = P[b[0]];
           const q = P[b[1]];
@@ -409,7 +409,7 @@ export default {
           p.x += dx * c; p.y += dy * c;
           q.x -= dx * c; q.y -= dy * c;
         }
-        // 手指：壓出小凹痕，黏在手指上的跟著走
+        // Finger: press a small dent; particles stuck to the finger move with it
         if (finger) {
           const fr = s * 0.9;
           for (const p of P) {
@@ -429,7 +429,7 @@ export default {
           }
         }
       }
-      // 速度、回到盤子中間、收成一團
+      // Velocity, pull back toward the plate center, gather into a ball
       let mx = 0;
       let my = 0;
       for (const p of P) { mx += p.x; my += p.y; }
@@ -448,7 +448,7 @@ export default {
         p.y = clamp(p.y, TOP * 0.5, v.h - 8);
         p.vx = (p.x - p.ox) / h;
         p.vy = (p.y - p.oy) / h;
-        // 散開的小塊慢慢被拉回主體
+        // Stray bits slowly get pulled back to the main body
         const dx = mx - p.x;
         const dy = my - p.y;
         const d = Math.hypot(dx, dy);
@@ -459,7 +459,7 @@ export default {
         p.vx += (cx - mx) * 3 * h;
         p.vy += (cy - my) * 3 * h;
       }
-      // 鍵：拉長會慢慢「流」長；放鬆時慢慢縮回原長；拉太長就斷
+      // Bonds: when stretched they slowly "flow" longer; when relaxed they slowly shrink back to rest length; overstretched bonds break
       let st = 0;
       bonds = bonds.filter((b) => {
         const p = P[b[0]];
@@ -475,7 +475,7 @@ export default {
       stretch = st;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const fieldAt = (x, y) => {
       let f = 0;
@@ -493,7 +493,7 @@ export default {
       const x = p.x + b.dx;
       const y = p.y + b.dy;
       pops.push({ x, y, r: b.r, t: 0 });
-      // 破掉的地方往內塌一點
+      // The popped spot caves in a little
       for (const q of P) {
         const dx = q.x - x;
         const dy = q.y - y;
@@ -538,7 +538,7 @@ export default {
         if (!hiss) hiss = api.sfx.hiss({ type: 'lowpass', freq: 500, q: 0.7 });
         const b = bubbleHit(p.x, p.y, Math.max(16, s * 0.9));
         if (b) popBubble(b);
-        // 按在史萊姆上（或附近）：黏住周圍的粒子；按在外面就抓最近的一點
+        // Pressing on (or near) the slime sticks nearby particles to the finger; pressing outside grabs the nearest one
         const f = { x: p.x, y: p.y, id: p.id, stuck: [], last: [p.x, p.y], spd: 0 };
         let rad = s * 1.25;
         if (fieldAt(p.x, p.y) < 0.4) {
@@ -599,14 +599,14 @@ export default {
       api.sfx.swish({ dur: 0.6, gain: 0.25, from: 400, to: 1200 });
     };
 
-    /* ---------- 繪製：高度場 → 法線 → 光澤 ---------- */
+    /* ---------- Drawing: height field → normals → gloss ---------- */
 
     const L = (() => { const l = [-0.45, -0.65, 0.62]; const m = Math.hypot(...l); return l.map((x) => x / m); })();
     const Hh = (() => { const h = [L[0], L[1], L[2] + 1]; const m = Math.hypot(...h); return h.map((x) => x / m); })();
 
     let Cv = new Float32Array(0);
     let Tmp = new Float32Array(0);
-    // 一維盒狀模糊（running sum），邊界外當 0
+    // 1D box blur (running sum); values past the edge count as 0
     const blur = (src, dst, W, H, r, horiz) => {
       const n = horiz ? W : H;
       const m = horiz ? H : W;
@@ -673,7 +673,7 @@ export default {
         }
       };
       for (const p of P) splat(p.x, p.y, rk, 1);
-      // 被拉長的鍵：沿線撒一串越拉越細的點，變成一條絲
+      // Stretched bonds: scatter a row of dots along the bond, thinner the longer it stretches, to form a strand
       for (const b of bonds) {
         const p = P[b[0]];
         const q = P[b[1]];
@@ -691,7 +691,7 @@ export default {
         const a = clamp((F[i] - T * 0.78) / (T * 0.44), 0, 1);
         Cv[i] = a * a * (3 - 2 * a);
       }
-      // 高度 = 覆蓋率模糊兩次：邊緣圓起來，中間平
+      // Height = coverage blurred twice: rounded edges, flat middle
       const rb = Math.max(2, Math.round((Rs * 0.2) / cs));
       blur(Cv, Tmp, W, H, rb, true);
       blur(Tmp, F, W, H, rb, false);
@@ -723,9 +723,9 @@ export default {
           nz /= m;
           const dif = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
           const sp = Math.max(0, nx * Hh[0] + ny * Hh[1] + nz * Hh[2]) ** 36;
-          // 窗戶倒影：朝左上的斜面上一條亮帶
+          // Window reflection: a bright band on slopes facing the upper left
           const env = clamp((-nx * 0.62 - ny * 0.78 - 0.45) * 5, 0, 1) * clamp((nx * 0.78 - ny * 0.62 + 0.5) * 3, 0, 1) * 0.6;
-          // 右下的邊透出一點光（折射）
+          // Some light shows through the lower-right edge (refraction)
           const rim = clamp((nx * 0.6 + ny * 0.8 - 0.35) * 2.5, 0, 1) * 0.22;
           const fr = (1 - nz) ** 1.2;
           const th = clamp(hc, 0, 1);
@@ -752,7 +752,7 @@ export default {
       v.clear();
       ctx.drawImage(tray.c, cx - tray.R, cy - tray.R, tray.R * 2, tray.R * 2);
       const box = renderField();
-      // 盤子上的影子
+      // Shadow on the plate
       ctx.save();
       ctx.translate(box.cx + 6, box.cy + 10);
       ctx.scale(1, (box.bh + s * 2) / (box.bw + s * 2));
@@ -762,7 +762,7 @@ export default {
       ctx.fillStyle = sg;
       ctx.fillRect(-(box.bw + s * 2), -(box.bw + s * 2), (box.bw + s * 2) * 2, (box.bw + s * 2) * 2);
       ctx.restore();
-      // 泡沫珠在史萊姆裡面
+      // Foam beads inside the slime
       for (const b of beads) {
         const p = P[b.p];
         const spr = beadSpr[b.spr];
@@ -771,7 +771,7 @@ export default {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(low, box.x, box.y, box.w, box.h);
-      // 表面的氣泡
+      // Surface bubbles
       for (const b of bubbles) {
         if (!b.on) continue;
         const p = P[b.p];
@@ -793,7 +793,7 @@ export default {
           ctx.fillRect(o.x + Math.cos(a) * d - 1, o.y + Math.sin(a) * d - 1, 2, 2);
         }
       }
-      // 亮粉
+      // Glitter
       for (const g of glitter) {
         const p = P[g.p];
         const x = g.land ? p.x + g.dx : g.x;
@@ -815,7 +815,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const sprinkle = () => {
       const cols = ['#f1d79a', '#f6f1e6', '#e8b39b', '#f3e2b8', '#ffffff'];
@@ -836,7 +836,7 @@ export default {
 
     const stopLoop = loop((dt) => {
       frame++;
-      // 揉：手指按著並移動的時間
+      // Kneading: time spent with a finger pressed and moving
       if (finger) {
         const sp = Math.hypot(finger.x - finger.last[0], finger.y - finger.last[1]) / Math.max(dt, 1e-3);
         finger.spd = lerp(finger.spd, sp, 0.3);
@@ -846,14 +846,14 @@ export default {
       }
       const spd = finger ? finger.spd : 0;
       hiss?.set(clamp(spd / 1400, 0, 0.55) + clamp(stretch / (s * 60), 0, 0.2), 260 + clamp(spd * 0.6, 0, 700));
-      // 珠子的脆響：密度跟著揉的速度
+      // Bead crackle: density follows kneading speed
       grainAcc += (spd / s) * dt * 0.9 + (finger ? dt * 1.5 : 0);
       while (grainAcc >= 1) {
         grainAcc -= 1;
         crunch(1, 0.55 + Math.min(0.5, spd / 1500));
       }
 
-      // 同一幀時間戳 dt 可能是 0，速度＝位移/時間，會變 NaN
+      // Events in the same frame can share a timestamp, so dt may be 0; speed = distance / time would then be NaN
       if (dt > 1e-4) {
         step(dt / 2);
         step(dt / 2);

@@ -80,7 +80,7 @@ async function play(id) {
   };
 
   if (current && document.startViewTransition && !reducedMotion) {
-    // 裝置很忙時轉場可能逾時；swap 仍會執行，只需吞掉轉場本身的 rejection
+    // The transition can time out on a busy device. swap still runs, so only the transition's own rejection needs to be caught
     const t = document.startViewTransition(swap);
     t.ready.catch(() => {});
     t.finished.catch(() => {});
@@ -99,7 +99,7 @@ function finish(my, id) {
   }, 1600);
 }
 
-/* 玩過的列表 */
+/* List of played games */
 async function renderList() {
   const games = await Promise.all(played.map((id) => load(id).catch(() => null)));
   const tiles = [];
@@ -146,12 +146,12 @@ soundBtn.addEventListener('click', () => {
 });
 syncSound();
 
-/* 瀏覽器要求聲音必須在使用者互動後才能播放 */
+/* Browsers only allow audio to start after a user gesture */
 addEventListener('pointerdown', unlockAudio, { capture: true });
 addEventListener('keydown', unlockAudio, { capture: true });
 document.addEventListener('visibilitychange', () => setAudioActive(document.visibilityState === 'visible'));
 
-/* 網址帶 #遊戲id 時直接開那一個（開發與分享用），否則隨機 */
+/* A #game-id in the URL opens that game directly (for development and sharing); otherwise pick one at random */
 const fromHash = () => {
   const id = decodeURIComponent(location.hash.slice(1));
   return pool.includes(id) ? id : null;

@@ -1,18 +1,18 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 蛋糕抹面＋擠花：先拖曳讓轉台轉，刮板把凹凸的奶油刮平；再按住擠出一圈奶油花。
+// Cake frosting and piping: first drag to spin the turntable while the scraper smooths the bumpy frosting; then press and hold to pipe a ring of rosettes.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const K = 0.34; // 略俯視
-const NI = 160; // 一圈的取樣數
-const NJ = 24; // 側面高度取樣數
-const PHI_S = 1.12; // 刮板的世界角度（右前方）
-const PHI_P = 0.32; // 擠花嘴的世界角度
-const HC = 0.7; // 蛋糕高 / 半徑
-const DOT_R = 0.84; // 奶油花所在的半徑比例
-const GROW = 0.5; // 一顆花擠滿的秒數
-const TURN = 0.24; // 轉到下一格的秒數
+const K = 0.34; // Slight top-down view
+const NI = 160; // Samples around the circumference
+const NJ = 24; // Samples up the side
+const PHI_S = 1.12; // Scraper angle in world space (front right)
+const PHI_P = 0.32; // Piping tip angle in world space
+const HC = 0.7; // Cake height / radius
+const DOT_R = 0.84; // Radius ratio where the rosettes sit
+const GROW = 0.5; // Seconds to pipe one full rosette
+const TURN = 0.24; // Seconds to turn to the next slot
 
 const PALETTES = [
   { cream: [242, 231, 210], pipe: [230, 164, 160], crumb: [214, 166, 102] },
@@ -25,7 +25,7 @@ const PALETTES = [
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
-// 擠花用的濕黏 squelch
+// Wet, sticky squelch for piping
 function makeSquelch() {
   const ac = audioContext();
   const out = audioOut();
@@ -61,17 +61,17 @@ function makeSquelch() {
 
 export default {
   id: 'cake-decor',
-  label: '蛋糕抹面擠花',
+  label: 'Cake decorating',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="24" cy="20" rx="15" ry="5"/><path d="M9 20v13c0 3 7 5 15 5s15-2 15-5V20"/><path d="M5 41c4 2 10 3 19 3s15-1 19-3" opacity=".45"/><path d="M13 15.5c0-3 2-4.5 2-4.5s2 1.5 2 4.5M22 14.5c0-3 2-4.5 2-4.5s2 1.5 2 4.5M31 15.5c0-3 2-4.5 2-4.5s2 1.5 2 4.5" opacity=".7"/></svg>`,
 
   mount(stage, api) {
     const rnd = seeded((Math.random() * 1e9) | 0);
     const pal = PALETTES[Math.floor(rnd() * PALETTES.length)];
-    const bgv = makeCanvas(stage); // 轉台底座（靜態）
+    const bgv = makeCanvas(stage); // Turntable base (static)
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    /* ---------- 奶油側面的高低（-1~1） ---------- */
+    /* ---------- Height of the side frosting (-1~1) ---------- */
     const hF = new Float32Array(NI * NJ);
     for (let n = 0; n < 80; n++) {
       const ci = rnd() * NI;
@@ -89,7 +89,7 @@ export default {
         }
       }
     }
-    // 抹刀橫拉的痕跡
+    // Marks from a spatula pulled sideways
     for (let n = 0; n < 14; n++) {
       const cj = rnd() * NJ;
       const ci = rnd() * NI;
@@ -113,14 +113,14 @@ export default {
       return Math.sqrt(s / hF.length);
     };
     const RMS0 = rms();
-    let smooth = 0; // 0→1 抹平進度
-    const crown = new Float32Array(NI); // 頂緣被刮上來的奶油
+    let smooth = 0; // Smoothing progress 0→1
+    const crown = new Float32Array(NI); // Frosting scraped up onto the top edge
 
-    // 頂面的抹刀紋（蛋糕座標，跟著轉）
+    // Spatula marks on the top (cake coordinates, rotate with the cake)
     const swirls = Array.from({ length: 5 }, () => ({ p0: rnd() * TAU, r0: 0.15 + rnd() * 0.25, r1: 0.55 + rnd() * 0.35, turn: 0.8 + rnd() * 1.2, a: 0.05 + rnd() * 0.06 }));
     const plateDots = Array.from({ length: 10 }, (_, k) => (k / 10) * TAU + rnd() * 0.2);
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let R = 100;
     let cx = 0;
     let topY = 0;
@@ -143,7 +143,7 @@ export default {
       const ah = v.h - TOP - bottom;
       R = Math.min(aw * 0.36, ah * 0.3, 200);
       amp = R * 0.038;
-      const above = R * 0.95; // 擠花袋的位置
+      const above = R * 0.95; // Piping bag position
       const total = above + R * K + R * HC + R * 1.3 * K + R * 0.62;
       topY = TOP + Math.max(0, ah - total) * 0.5 + above + R * K;
       botY = topY + R * HC;
@@ -170,7 +170,7 @@ export default {
       const py = botY + R * 0.06;
       const colTop = py + Rp * K * 0.6;
       const baseY = py + R * 0.56;
-      // 地上的影子
+      // Shadow on the ground
       const sh = g.createRadialGradient(cx, baseY + R * 0.06, 0, cx, baseY + R * 0.06, R * 1.1);
       sh.addColorStop(0, 'rgba(0,0,0,0.5)');
       sh.addColorStop(1, 'rgba(0,0,0,0)');
@@ -178,7 +178,7 @@ export default {
       g.beginPath();
       g.ellipse(cx, baseY + R * 0.06, R * 1.1, R * 1.1 * K, 0, 0, TAU);
       g.fill();
-      // 底盤
+      // Base plate
       const bg = g.createLinearGradient(cx - R * 0.7, 0, cx + R * 0.7, 0);
       bg.addColorStop(0, '#55514b');
       bg.addColorStop(0.35, '#a9a39a');
@@ -194,7 +194,7 @@ export default {
       g.beginPath();
       g.ellipse(cx, baseY - R * 0.05, R * 0.62, R * 0.62 * K, 0, 0, TAU);
       g.fill();
-      // 立柱
+      // Column
       const cg = g.createLinearGradient(cx - R * 0.12, 0, cx + R * 0.12, 0);
       cg.addColorStop(0, '#4a4640');
       cg.addColorStop(0.35, '#cfc9be');
@@ -203,11 +203,11 @@ export default {
       g.fillRect(cx - R * 0.11, colTop, R * 0.22, baseY - R * 0.05 - colTop);
     };
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
     let theta = 0;
     let omega = 0;
-    let phase = 1; // 1 抹面、2 擠花、3 完成
-    let trans = 0; // 1→2 過場進度
+    let phase = 1; // 1 smoothing, 2 piping, 3 done
+    let trans = 0; // Transition progress from 1 to 2
     let touched1 = false;
     let touched2 = false;
     let removeHint = null;
@@ -223,7 +223,7 @@ export default {
     let finT = 0;
     let excess = 0;
     let press = 0;
-    // 擠花
+    // Piping
     const N = Math.min((v.w - 32) * 0.36, (v.h - TOP - 16) * 0.3) < 110 ? 12 : 14;
     const dots = Array.from({ length: N }, () => ({ psi: 0, size: 0, done: false, twist: rand(0, TAU), lean: rand(-0.15, 0.15) }));
     let slot = 0;
@@ -274,7 +274,7 @@ export default {
         if (phase === 1 && last) {
           const dx = p.x - last.x;
           const dy = p.y - last.y;
-          // 轉台只往一個方向轉（第一次拖的方向）：來回亂拖也會一直往前刮
+          // The turntable spins only one way (the direction of the first drag), so dragging back and forth still keeps scraping forward
           if (!spinDir && Math.abs(dx) > 2) spinDir = Math.sign(dx);
           const d = Math.hypot(dx, dy * 0.7) * (spinDir || 1);
           dragV += d / (R * 1.05);
@@ -301,9 +301,9 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 刮平 ---------- */
+    /* ---------- Smoothing ---------- */
     const scrapeCells = (th0, th1) => {
-      // 刮板掃過的蛋糕座標角度範圍
+      // Range of angles, in cake coordinates, that the scraper sweeps
       let a0 = PHI_S - th0;
       let a1 = PHI_S - th1;
       if (a1 < a0) [a0, a1] = [a1, a0];
@@ -322,7 +322,7 @@ export default {
           if (v0 > nv) cr += v0 - nv;
           hF[o + j] = nv;
         }
-        // 刮板是直的：上下也順一下
+        // The scraper is straight, so it also smooths the frosting vertically
         for (let j = 1; j < NJ - 1; j++) hF[o + j] = hF[o + j] * 0.6 + (hF[o + j - 1] + hF[o + j + 1]) * 0.2;
         excess += cr * 0.02;
         crown[i] = Math.min(1, crown[i] + 0.25 + cr * 0.02);
@@ -330,7 +330,7 @@ export default {
       return rough / Math.max(1, (i1 - i0 + 1) * NJ);
     };
 
-    /* ---------- 側面繪製（逐像素） ---------- */
+    /* ---------- Side rendering (per pixel) ---------- */
     const lxa = -0.45;
     const lya = -0.5;
     const lza = 0.74;
@@ -346,17 +346,17 @@ export default {
     const colS = new Float32Array(1024);
     const colZ = new Float32Array(1024);
     const colT = new Float32Array(1024);
-    const GA = new Float32Array(NI * NJ); // 圓周方向斜率
-    const GB = new Float32Array(NI * NJ); // 高度方向斜率
+    const GA = new Float32Array(NI * NJ); // Slope around the circumference
+    const GB = new Float32Array(NI * NJ); // Slope along the height
 
     const renderSide = (glint) => {
       px32.fill(0);
       const cr0 = pal.cream;
       const cb0 = pal.crumb;
       const Hc = R * HC;
-      const gA = (amp / R) * (NI / TAU) * 1.8; // 圓周方向斜率係數
+      const gA = (amp / R) * (NI / TAU) * 1.8; // Slope factor around the circumference
       const gB = (amp / Hc) * (NJ - 1) * 1.8;
-      // 先算好每格的斜率再內插，光影才不會一格一格
+      // Compute the slope of each cell first, then interpolate, so the shading doesn't look blocky
       for (let i = 0; i < NI; i++) {
         const ip = ((i + 1) % NI) * NJ;
         const im = ((i + NI - 1) % NI) * NJ;
@@ -404,7 +404,7 @@ export default {
           if (cov <= 0) continue;
           cov = Math.min(1, cov, (zf * Hc) / cs + 0.5, ((1 - zf) * Hc) / cs + 0.5);
           if (cov <= 0) continue;
-          // 法線：圓柱 + 奶油凹凸
+          // Normal: cylinder + frosting bumps
           const dA = (GA[a0] + (GA[a1] - GA[a0]) * ti) * (1 - tj) + (GA[a0 + 1] + (GA[a1 + 1] - GA[a0 + 1]) * ti) * tj;
           const dB = (GB[a0] + (GB[a1] - GB[a0]) * ti) * (1 - tj) + (GB[a0 + 1] + (GB[a1 + 1] - GB[a0 + 1]) * ti) * tj;
           const s = colS[c];
@@ -422,14 +422,14 @@ export default {
           const n2 = ndh * ndh;
           const n4 = n2 * n2;
           const n16 = n4 * n4 * n4 * n4;
-          // 凹下去的地方露出蛋糕體
+          // Sponge shows through where the frosting dips
           let crumb = hv < -0.62 ? Math.min(1, (-0.62 - hv) * 4) : 0;
-          // 蛋糕體的氣孔
+          // Air holes in the sponge
           const spk = crumb > 0 ? ((((((c >> 1) * 73856093) ^ ((py >> 1) * 19349663)) >>> 0) % 997) / 997) : 0.5;
           if (crumb > 0) crumb *= 0.75 + 0.25 * spk;
           const lit = (0.38 + 0.6 * dif) * (0.7 + 0.3 * Math.sqrt(cz)) * (0.92 + 0.08 * zf) * (crumb > 0 ? 0.9 + 0.14 * spk : 1);
           const sp = (n16 * (0.06 + 0.16 * smooth) + n4 * 0.03) * 255 * (1 - crumb) + glint;
-          // 奶油的暗部偏暖，不會像金屬一樣發灰
+          // Shadows in the frosting lean warm, so they don't turn gray like metal
           const lr = lit ** 0.85;
           const lb = lit ** 1.2;
           const r = (cr0[0] + (cb0[0] - cr0[0]) * crumb) * lr + sp;
@@ -441,12 +441,12 @@ export default {
       bctx.putImageData(img, 0, 0);
     };
 
-    /* ---------- 向量部分 ---------- */
+    /* ---------- Vector parts ---------- */
     const drawPlate = () => {
       const Rp = R * 1.3;
       const py = botY + R * 0.06;
       const t = R * 0.05;
-      // 轉盤側面 + 上面
+      // Turntable side + top
       const sg = ctx.createLinearGradient(cx - Rp, 0, cx + Rp, 0);
       sg.addColorStop(0, '#5a5650');
       sg.addColorStop(0.32, '#d8d2c8');
@@ -466,7 +466,7 @@ export default {
       ctx.beginPath();
       ctx.ellipse(cx, py - t, Rp, Rp * K, 0, 0, TAU);
       ctx.fill();
-      // 轉盤邊緣的小點跟著轉
+      // Small dots on the turntable edge rotate with it
       for (const a0 of plateDots) {
         const a = a0 + theta;
         const x = cx + Math.sin(a) * Rp * 0.93;
@@ -476,7 +476,7 @@ export default {
         ctx.ellipse(x, y, R * 0.022 * (0.4 + 0.6 * Math.abs(Math.cos(a))), R * 0.012, 0, 0, TAU);
         ctx.fill();
       }
-      // 蛋糕底紙
+      // Cake board
       const Rb = R * 1.07;
       const bgc = ctx.createLinearGradient(cx - Rb, 0, cx + Rb, 0);
       bgc.addColorStop(0, '#8d7448');
@@ -486,7 +486,7 @@ export default {
       ctx.beginPath();
       ctx.ellipse(cx, botY + R * 0.012, Rb, Rb * K, 0, 0, TAU);
       ctx.fill();
-      // 蛋糕在底紙上的影子
+      // Cake shadow on the board
       const shg = ctx.createRadialGradient(cx + R * 0.05, botY, R * 0.85, cx + R * 0.05, botY, R * 1.07);
       shg.addColorStop(0, 'rgba(30,20,10,0.4)');
       shg.addColorStop(1, 'rgba(30,20,10,0)');
@@ -504,7 +504,7 @@ export default {
       ctx.beginPath();
       ctx.ellipse(cx, topY, R, R * K, 0, 0, TAU);
       ctx.fill();
-      // 頂面的抹刀紋
+      // Spatula marks on the top
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(cx, topY, R * 0.98, R * K * 0.96, 0, 0, TAU);
@@ -529,7 +529,7 @@ export default {
         ctx.stroke();
       }
       ctx.restore();
-      // 頂緣被刮上來的一圈奶油（後半圈先畫，前半圈蓋在側面上）
+      // Ring of frosting scraped up onto the top edge (draw the back half first; the front half overlaps the side)
       const lip = (front) => {
         ctx.lineCap = 'round';
         const col = rgb(mixc(pal.cream, [255, 252, 246], 0.2));
@@ -555,7 +555,7 @@ export default {
       lip(true);
     };
 
-    // 刮板：不鏽鋼片，內緣貼著蛋糕側面
+    // Scraper: a stainless steel blade with its inner edge against the side of the cake
     const drawScraper = (out) => {
       const x0 = cx + Math.sin(PHI_S) * (R + amp * 0.2) + out;
       const yT = topY + Math.cos(PHI_S) * R * K - R * 0.16;
@@ -565,7 +565,7 @@ export default {
       const dy = w * 0.26;
       const lean = press * R * 0.015;
       ctx.globalAlpha = clamp(1 - out / (R * 0.8), 0, 1);
-      // 影子
+      // Shadow
       ctx.fillStyle = 'rgba(10,8,6,0.22)';
       ctx.beginPath();
       ctx.moveTo(x0 + 4, yT + 6);
@@ -592,7 +592,7 @@ export default {
       ctx.moveTo(x0 - lean, yT);
       ctx.lineTo(x0 + dx, yT + dy);
       ctx.stroke();
-      // 刮下來堆在刮板上的奶油
+      // Frosting scraped off and piled on the scraper
       const ex = clamp(excess, 0, 1);
       if (ex > 0.02) {
         ctx.fillStyle = rgb(pal.cream);
@@ -613,7 +613,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    // 一顆星形花嘴擠出的奶油花（往上收尖、帶一點旋）
+    // A rosette piped from a star tip (rising to a point with a slight twist)
     const drawDot = (d, phi) => {
       const p = dotPos(phi);
       const s = d.size;
@@ -623,7 +623,7 @@ export default {
       const ky = 0.5;
       const cos = Math.cos(phi);
       const shade = 0.86 + 0.14 * cos;
-      // 影子
+      // Shadow
       ctx.fillStyle = 'rgba(40,24,14,0.22)';
       ctx.beginPath();
       ctx.ellipse(p.x + rb * 0.15, p.y + rb * 0.12, rb * 1.05, rb * ky * 1.0, 0, 0, TAU);
@@ -631,7 +631,7 @@ export default {
       const tipx = p.x + d.lean * hb;
       const tipy = p.y - hb;
       const col = pal.pipe;
-      // 底部一圈星形的波浪邊
+      // Star-shaped wavy edge around the base
       const base = (k) => {
         const a = (k / 48) * TAU;
         const r = rb * (1 + 0.1 * Math.cos(8 * a + d.twist));
@@ -652,7 +652,7 @@ export default {
       ctx.quadraticCurveTo(p.x + rb * 0.5, p.y - hb * 0.42, p.x + rb, p.y);
       ctx.closePath();
       ctx.fill();
-      // 星形花嘴拉出來的稜線，往上一邊旋一邊收
+      // Ridges from the star tip, twisting and narrowing as they rise
       ctx.lineCap = 'round';
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * TAU + d.twist / 8;
@@ -677,7 +677,7 @@ export default {
         ctx.quadraticCurveTo(mx - rb * 0.06, my, tipx - rb * 0.02, tipy + hb * 0.08);
         ctx.stroke();
       }
-      // 尖端微微彎的小勾
+      // Small curl at the slightly bent tip
       ctx.strokeStyle = rgb(mixc(pal.pipe, [255, 252, 248], 0.3));
       ctx.lineWidth = Math.max(1, rb * 0.12);
       ctx.beginPath();
@@ -686,7 +686,7 @@ export default {
       ctx.stroke();
     };
 
-    // 擠花袋：半透明塑膠袋裡裝著奶油，前端金屬花嘴
+    // Piping bag: frosting inside a translucent plastic bag, with a metal tip at the front
     const drawBag = () => {
       const k = ease.outCubic(bagIn);
       const p = dotPos(PHI_P);
@@ -696,7 +696,7 @@ export default {
       const ty = p.y - top - R * 0.12 - (1 - k) * R * 1.4;
       const sq = piping ? 0.9 : 1;
       const len = R * 1.25;
-      const ang = -1.1; // 往右上
+      const ang = -1.1; // Toward the upper right
       const ux = Math.cos(ang);
       const uy = Math.sin(ang);
       const nx = -uy;
@@ -705,7 +705,7 @@ export default {
       const w0 = R * 0.07;
       const w1 = R * 0.36 * sq;
       ctx.globalAlpha = k;
-      // 擠出來的那一條
+      // The strand being piped out
       if (piping && turnT >= 1 && d && !d.done) {
         ctx.strokeStyle = rgb(pal.pipe);
         ctx.lineWidth = R * 0.05;
@@ -715,7 +715,7 @@ export default {
         ctx.lineTo(p.x, p.y - top * 0.9);
         ctx.stroke();
       }
-      // 袋子裡的奶油
+      // Frosting inside the bag
       ctx.fillStyle = rgb(mixc(pal.pipe, [40, 30, 24], 0.08));
       ctx.beginPath();
       ctx.moveTo(tx + ux * R * 0.12 + nx * w0, ty + uy * R * 0.12 + ny * w0);
@@ -724,7 +724,7 @@ export default {
       ctx.quadraticCurveTo(tx + ux * len * 0.6 - nx * w1 * 0.95, ty + uy * len * 0.6 - ny * w1 * 0.95, tx + ux * R * 0.12 - nx * w0, ty + uy * R * 0.12 - ny * w0);
       ctx.closePath();
       ctx.fill();
-      // 塑膠袋的反光與邊
+      // Reflection and edges of the plastic bag
       const bg = ctx.createLinearGradient(tx + nx * w1, ty + ny * w1, tx - nx * w1, ty - ny * w1);
       bg.addColorStop(0, 'rgba(255,255,255,0.32)');
       bg.addColorStop(0.4, 'rgba(255,255,255,0.05)');
@@ -734,14 +734,14 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      // 袋口扭起來的尾巴
+      // Twisted tail at the open end of the bag
       ctx.strokeStyle = 'rgba(235,230,220,0.6)';
       ctx.lineWidth = R * 0.05;
       ctx.beginPath();
       ctx.moveTo(e.x, e.y);
       ctx.lineTo(e.x + ux * R * 0.18 + nx * R * 0.03, e.y + uy * R * 0.18 + ny * R * 0.03);
       ctx.stroke();
-      // 金屬花嘴
+      // Metal tip
       const nz = R * 0.15;
       const ng = ctx.createLinearGradient(tx + nx * w0, ty + ny * w0, tx - nx * w0, ty - ny * w0);
       ng.addColorStop(0, '#f4f2ec');
@@ -766,7 +766,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const toPhase2 = () => {
       phase = 2;
       trans = 0;
@@ -824,12 +824,12 @@ export default {
           const before = bagIn;
           bagIn = Math.min(1, bagIn + dt / 0.45);
           if (before < 0.9 && bagIn >= 0.9) {
-            // 以目前的位置當第一格
+            // Use the current position as the first slot
             for (let k = 0; k < N; k++) dots[k].psi = PHI_P - theta0 + (k * TAU) / N;
             showHint();
           }
         }
-        // 未刮乾淨的一點點自動抹平
+        // Smooth out any small unscraped bits automatically
         for (let k = 0; k < hF.length; k++) hF[k] *= Math.exp(-dt * 3);
         smooth = Math.min(1, smooth + dt);
         if (turnT < 1) {
@@ -838,7 +838,7 @@ export default {
         } else if (piping && bagIn >= 1) {
           const d = dots[slot];
           if (d.done) {
-            // 這格擠好了：轉到下一格
+            // This slot is piped: turn to the next one
             if (slot < N - 1) {
               slot++;
               turnT = 0;
@@ -871,7 +871,7 @@ export default {
         if (!reducedMotion) glint = Math.max(0, Math.sin(clamp(finT / 0.9, 0, 1) * Math.PI)) * 18;
       }
 
-      // 畫
+      // Draw
       renderSide(glint);
       v.clear();
       drawPlate();

@@ -1,7 +1,7 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, seeded, audioContext, audioOut } from '../kit.js';
 
-// 冰湖丟石：夜晚的薄冰湖，點哪裡石頭就丟到哪裡，在冰上彈跳滑行。
-// 每次落冰都有一聲色散的「啾～」，冰面泛起一圈光紋。丟滿十顆或光紋鋪滿湖面就完成。
+// Stones on ice: a thin frozen lake at night. Tap anywhere and a stone lands there, then skips and slides across the ice.
+// Each landing makes a dispersive "pew" and sends a ring of light across the ice. Done after ten stones, or once the light traces cover the lake.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
@@ -9,7 +9,7 @@ const STONES = 10;
 const COVER = 0.8;
 const MAX_VOICES = 12;
 
-// 噪音、殘響：在這個遊戲裡共用
+// Noise and reverb, shared within this game
 let noiseBuf = null;
 const getNoise = (ac) => {
   if (noiseBuf?.sampleRate === ac.sampleRate) return noiseBuf;
@@ -30,33 +30,33 @@ function impulse(ac, sec) {
 
 export default {
   id: 'ice-skip',
-  label: '冰湖丟石',
+  label: 'Stones on ice',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="34" cy="13" rx="5" ry="3.5"/><path d="M8 40c3-7 7-11 12-13" opacity=".4" stroke-dasharray="1 5"/><circle cx="24" cy="25" r="5" opacity=".75"/><circle cx="24" cy="25" r="10" opacity=".45"/><circle cx="24" cy="25" r="15" opacity=".2"/></svg>`,
 
   mount(stage, api) {
     const bottomPad = 18 + safeInsets().bottom;
     const seed = (Math.random() * 2 ** 31) | 0;
-    const bg = makeCanvas(stage); // 冰面（靜態）
-    const trace = document.createElement('canvas'); // 累積的光紋
+    const bg = makeCanvas(stage); // Ice surface (static)
+    const trace = document.createElement('canvas'); // Accumulated light traces
     trace.style.position = 'absolute';
     trace.style.inset = '0';
     trace.style.width = '100%';
     trace.style.height = '100%';
     trace.style.pointerEvents = 'none';
     stage.append(trace);
-    const v = makeCanvas(stage); // 石頭、光圈；接收指標
+    const v = makeCanvas(stage); // Stones and rings; receives pointer input
     const { ctx } = v;
     const tctx = trace.getContext('2d');
-    const glow = document.createElement('canvas'); // 被光照亮時的裂紋與氣泡
+    const glow = document.createElement('canvas'); // Cracks and bubbles, shown where a ring lights them up
     const gctx = glow.getContext('2d');
 
-    /* ---------- 湖的形狀 ---------- */
+    /* ---------- Lake shape ---------- */
     let lx = 0;
     let ly = 0;
     let la = 1;
     let lb = 1;
     let lakeP = null;
-    let unit = 1; // 依畫面大小縮放的基準長度
+    let unit = 1; // Base length, scaled to the screen size
     const rng0 = seeded(seed);
     const p1 = rng0() * TAU;
     const p2 = rng0() * TAU;
@@ -76,7 +76,7 @@ export default {
       return [lx + la * c * k, ly + lb * s * k];
     };
 
-    // 覆蓋率格點
+    // Coverage grid
     const CGX = 16;
     const CGY = 22;
     let covered = new Uint8Array(CGX * CGY);
@@ -85,13 +85,13 @@ export default {
     let coverCount = 0;
     const cellXY = (i, j) => [lx - la + ((i + 0.5) / CGX) * la * 2, ly - lb + ((j + 0.5) / CGY) * lb * 2];
 
-    /* ---------- 冰面繪製 ---------- */
+    /* ---------- Ice drawing ---------- */
     const drawIce = () => {
       const g = bg.ctx;
       const W = bg.w;
       const H = bg.h;
       const rng = seeded(seed ^ 0x9e3779b9);
-      // 岸邊的雪
+      // Snow on the shore
       const snow = g.createLinearGradient(0, 0, 0, H);
       snow.addColorStop(0, '#202326');
       snow.addColorStop(1, '#2b2e30');
@@ -101,7 +101,7 @@ export default {
         g.fillStyle = `rgba(226,232,236,${0.03 + rng() * 0.07})`;
         g.fillRect(rng() * W, rng() * H, 1 + rng() * 1.5, 1 + rng() * 1.5);
       }
-      // 岸線的雪堆：往外慢慢淡掉
+      // Snowbanks along the shoreline, fading outward
       g.save();
       for (const [k, a] of [[0.09, 0.025], [0.06, 0.03], [0.035, 0.04], [0.016, 0.07]]) {
         g.lineWidth = unit * k;
@@ -112,14 +112,14 @@ export default {
 
       g.save();
       g.clip(lakeP);
-      // 冰的底色：深青灰，中間較清透
+      // Base ice color: dark blue-gray, clearer in the middle
       const base = g.createRadialGradient(lx, ly - lb * 0.1, 0, lx, ly, Math.max(la, lb) * 1.15);
       base.addColorStop(0, '#1a2a2e');
       base.addColorStop(0.6, '#152126');
       base.addColorStop(1, '#10181b');
       g.fillStyle = base;
       g.fillRect(lx - la * 1.2, ly - lb * 1.2, la * 2.4, lb * 2.4);
-      // 深淺斑：清冰暗、霜冰亮
+      // Light and dark patches: clear ice is darker, frosted ice is brighter
       for (let i = 0; i < 26; i++) {
         const x = lx + (rng() * 2 - 1) * la;
         const y = ly + (rng() * 2 - 1) * lb;
@@ -131,7 +131,7 @@ export default {
         g.fillStyle = gr;
         g.fillRect(x - r, y - r, r * 2, r * 2);
       }
-      // 月光倒影
+      // Moonlight reflection
       const mx = lx - la * 0.35;
       const my = ly - lb * 0.45;
       g.save();
@@ -146,7 +146,7 @@ export default {
       g.restore();
       g.restore();
 
-      // 亮版：裂紋、氣泡、星光，光圈經過時才看得到
+      // Lit layer: cracks, bubbles and starlight, visible only when a ring passes
       glow.width = Math.ceil(W);
       glow.height = Math.ceil(H);
       gctx.clearRect(0, 0, glow.width, glow.height);
@@ -162,7 +162,7 @@ export default {
         gctx.restore();
       };
 
-      // 星星倒影
+      // Star reflections
       const stars = Array.from({ length: Math.round((la * lb) / 900) }, () => ({ x: lx + (rng() * 2 - 1) * la, y: ly + (rng() * 2 - 1) * lb, r: 0.4 + rng() ** 3 * 1.3, a: 0.15 + rng() * 0.5 }));
       both((c, lit) => {
         for (const s of stars) {
@@ -173,7 +173,7 @@ export default {
         }
       });
 
-      // 裂紋：隨機走的折線，會分岔
+      // Cracks: random-walk polylines that branch
       const cracks = [];
       const walk = (x, y, a, len, w, depth) => {
         const pts = [[x, y]];
@@ -211,7 +211,7 @@ export default {
         }
       });
 
-      // 冰裡的氣泡：一串串疊起來的扁圓
+      // Bubbles in the ice: stacked strings of flat ovals
       const clusters = Array.from({ length: 9 + Math.round(rng() * 5) }, () => {
         const x = lx + (rng() * 2 - 1) * la * 0.85;
         const y = ly + (rng() * 2 - 1) * lb * 0.85;
@@ -242,7 +242,7 @@ export default {
         }
       });
 
-      // 冰的內緣一圈霜，再壓一層暗角
+      // A ring of frost along the inner edge, then a vignette on top
       g.save();
       g.clip(lakeP);
       for (const [k, a] of [[0.12, 0.02], [0.07, 0.025], [0.035, 0.03]]) {
@@ -258,7 +258,7 @@ export default {
       g.fillRect(0, 0, W, H);
     };
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let snd = null;
     const initSound = () => {
       if (snd) return;
@@ -279,7 +279,7 @@ export default {
       node.onended = () => { snd.live--; };
       node.stop(end);
     };
-    // 冰面色散的「啾～」：高頻先到，指數往下滑；離中心越遠拉得越長
+    // Dispersive "pew" of the ice: high frequencies arrive first and glide down exponentially; the farther from the center, the longer the glide
     const pew = (d01, gain) => {
       if (!snd || snd.ac.state !== 'running' || snd.live > MAX_VOICES) return;
       const { ac, bus } = snd;
@@ -301,8 +301,8 @@ export default {
         voice(o, at + dur * 1.1 + 0.02);
       };
       chirp(t, 0.22 * gain, f0, f1);
-      chirp(t + 0.055, 0.07 * gain, f0 * 0.93, f1 * 0.9); // 冰層裡的第二道回聲
-      // 帶通雜訊沿同一條曲線滑，讓聲音有冰的沙沙質地
+      chirp(t + 0.055, 0.07 * gain, f0 * 0.93, f1 * 0.9); // Second echo inside the ice sheet
+      // Band-pass noise follows the same curve, giving the sound a gritty, icy texture
       const n = ac.createBufferSource();
       n.buffer = getNoise(ac);
       const bp = ac.createBiquadFilter();
@@ -317,7 +317,7 @@ export default {
       n.connect(bp).connect(g).connect(bus);
       n.start(t, Math.random() * 1.5);
       voice(n, t + dur + 0.02);
-      // 石頭碰冰的一下
+      // Click of the stone hitting the ice
       const c = ac.createBufferSource();
       c.buffer = getNoise(ac);
       const lp = ac.createBiquadFilter();
@@ -331,7 +331,7 @@ export default {
       voice(c, t + 0.03);
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     const stones = [];
     const chips = [];
     let removeHint = null;
@@ -346,7 +346,7 @@ export default {
       la = v.w / 2 - m;
       lb = (y1 - y0) / 2;
       unit = Math.min(la, lb) * 2;
-      // 轉向：石頭跟著湖一起換位置
+      // On rotation, move the stones along with the lake
       for (const st of stones) {
         const u = (st.x - old.lx) / old.la;
         const w = (st.y - old.ly) / old.lb;
@@ -370,7 +370,7 @@ export default {
       trace.width = Math.ceil(v.w);
       trace.height = Math.ceil(v.h);
       drawIce();
-      // 版面變了：光紋用記下來的光圈重畫
+      // Layout changed: redraw the light traces from the recorded rings
       tctx.clearRect(0, 0, trace.width, trace.height);
       for (const r of marks) stamp(r);
       lakeCells = 0;
@@ -388,8 +388,8 @@ export default {
       }
     };
 
-    /* ---------- 光紋 ---------- */
-    const marks = []; // 以湖的相對座標記下，轉向時可以重畫
+    /* ---------- Light traces ---------- */
+    const marks = []; // Stored in lake-relative coordinates so they can be redrawn on rotation
     const ripples = [];
     const toAbs = (r) => ({ x: lx + r.u * la, y: ly + r.w * lb, R: r.k * unit });
     const stamp = (r) => {
@@ -440,7 +440,7 @@ export default {
       cover(r);
     };
 
-    /* ---------- 石頭 ---------- */
+    /* ---------- Stones ---------- */
     let landedFirst = 0;
     let finished = false;
     let doneTimer = 0;
@@ -552,12 +552,12 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const drawStone = (s) => {
       const lift = s.z;
       const sc = 1 + lift / (unit * 0.5);
       const r = s.r * sc;
-      // 影子
+      // Shadow
       ctx.globalAlpha = s.snow ? 0.25 : 0.45 / (1 + lift / 40);
       ctx.fillStyle = '#000';
       ctx.beginPath();
@@ -601,13 +601,13 @@ export default {
       const q = rp.t / rp.dur;
       ctx.save();
       ctx.clip(lakeP);
-      // 色散：最前面的高頻圈跑得快又淡，後面幾圈慢一點
+      // Dispersion: the leading high-frequency ring is fast and faint; the rings behind it are slower
       const rings = [[1, 0.35, 1], [0.84, 1, 2.2], [0.68, 0.6, 1.6], [0.52, 0.3, 1.2]];
       for (const [k, a, wdt] of rings) {
         const rr = R * k * ease.outCubic(Math.min(1, q * (1.15 - k * 0.15)));
         const al = a * (1 - q) ** 1.6 * rp.e;
         if (al < 0.01 || rr < 1) continue;
-        // 光圈經過的地方，裂紋和氣泡一起亮起來
+        // Where a ring passes, cracks and bubbles light up together
         if (k === 0.84) {
           ctx.save();
           ctx.beginPath();
@@ -631,7 +631,7 @@ export default {
         ctx.arc(x, y, rr, 0, TAU);
         ctx.stroke();
       }
-      // 落點的一小團亮光
+      // Small glow at the landing spot
       if (q < 0.35) {
         const a = (1 - q / 0.35) * rp.e;
         const gr = ctx.createRadialGradient(x, y, 0, x, y, unit * 0.06);
@@ -643,7 +643,7 @@ export default {
       ctx.restore();
     };
 
-    // 幾顆會閃的星星倒影
+    // A few twinkling star reflections
     const twinkles = Array.from({ length: 7 }, () => ({ u: rand(-0.85, 0.85), w: rand(-0.85, 0.85), p: rand(0, TAU), s: rand(0.6, 1.4) }));
     let time = 0;
 
@@ -664,7 +664,7 @@ export default {
             if (!landHop(s, first)) continue;
             if (s.hop < s.hops) startHop(s);
             else {
-              // 最後一跳之後在冰上滑
+              // After the last hop, slide on the ice
               s.state = 'slide';
               const sp = (s.hopLen * 0.55 ** s.hop) * 2.6;
               s.vx = s.ux * sp;
@@ -693,7 +693,7 @@ export default {
           }
           s.x = nx;
           s.y = ny;
-          // 撞到停著的石頭：把速度交給它
+          // Hit a resting stone: transfer the velocity to it
           for (const o of stones) {
             if (o === s || o.state !== 'rest' || o.snow) continue;
             const dx = o.x - s.x;
@@ -731,7 +731,7 @@ export default {
       }
 
       v.clear();
-      // 閃爍的星光
+      // Twinkling starlight
       for (const tw of twinkles) {
         const x = lx + tw.u * la;
         const y = ly + tw.w * lb;
@@ -746,7 +746,7 @@ export default {
         ctx.fillRect(x - s, y - s, s * 2, s * 2);
       }
       for (const r of ripples) drawRipple(r);
-      // 冰屑與雪粉
+      // Ice chips and snow dust
       for (let i = chips.length - 1; i >= 0; i--) {
         const c = chips[i];
         c.t += dt;
@@ -758,7 +758,7 @@ export default {
         ctx.fillStyle = c.snow ? `rgba(226,232,236,${0.6 * (1 - c.t / c.life)})` : `rgba(236,248,250,${0.8 * (1 - c.t / c.life)})`;
         ctx.fillRect(c.x - 0.8, c.y - 0.8, c.snow ? 2.2 : 1.6, c.snow ? 2.2 : 1.6);
       }
-      // 停著的先畫，飛在空中的最後畫
+      // Draw resting stones first and airborne ones last
       for (const s of stones) if (s.z === 0) drawStone(s);
       for (const s of stones) if (s.z > 0) drawStone(s);
     });

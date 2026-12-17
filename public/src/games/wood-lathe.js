@@ -1,26 +1,26 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 木工車床：方木在兩頂針之間旋轉，拖曳刀具往上吃刀，削出輪廓、木屑捲著噴出。
-// 方角全部削掉就上油發亮。
+// Wood lathe: a square blank spins between two centers; drag the tool up into the wood to cut a profile while curled shavings fly off.
+// Once every square corner is cut away, the piece gets oiled to a shine.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const SQ2 = Math.SQRT2;
-const NPF = 320; // 輪廓取樣數（沿著木頭長度）
-const R_MIN = 0.38; // 單位：方木半邊長
-const NOSE = 0.34; // 圓口車刀刀頭半徑
+const NPF = 320; // Number of profile samples (along the length of the wood)
+const R_MIN = 0.38; // Unit: half the side length of the square blank
+const NOSE = 0.34; // Nose radius of the round-nose tool
 const SPIN = TAU * 1.5;
 const GOAL = 0.975;
 
 const WOODS = [
-  { early: [226, 194, 150], late: [184, 140, 92] }, // 楓木
-  { early: [150, 100, 66], late: [96, 60, 38] }, // 胡桃木
-  { early: [206, 140, 98], late: [160, 92, 60] }, // 櫻桃木
-  { early: [222, 176, 112], late: [170, 112, 58] }, // 白橡
-  { early: [196, 120, 76], late: [140, 72, 42] }, // 紅木
+  { early: [226, 194, 150], late: [184, 140, 92] }, // Maple
+  { early: [150, 100, 66], late: [96, 60, 38] }, // Walnut
+  { early: [206, 140, 98], late: [160, 92, 60] }, // Cherry
+  { early: [222, 176, 112], late: [170, 112, 58] }, // White oak
+  { early: [196, 120, 76], late: [140, 72, 42] }, // Mahogany
 ];
 
-// 粉紅雜訊（Paul Kellet）
+// Pink noise (Paul Kellet)
 function pinkBuffer(ac) {
   const n = ac.sampleRate * 2;
   const buf = ac.createBuffer(1, n, ac.sampleRate);
@@ -40,7 +40,7 @@ function pinkBuffer(ac) {
   return buf;
 }
 
-// 車削摩擦聲：帶通雜訊，吃刀越深頻率越高；還有方角時用轉速做斷續的 AM
+// Turning friction sound: band-passed noise whose pitch rises with cut depth; while corners remain, AM at the spin rate makes it choppy
 function makeSound() {
   const ac = audioContext();
   const out = audioOut();
@@ -69,7 +69,7 @@ function makeSound() {
   lfoG.gain.value = 0;
   lfo.connect(lfoG).connect(am.gain);
   src.connect(bp).connect(g).connect(am).connect(out);
-  // 細細的高頻嘶聲（刀口刮過）
+  // Thin high-frequency hiss (the edge scraping the wood)
   const hp = mk(ac.createBiquadFilter());
   hp.type = 'highpass';
   hp.frequency.value = 4200;
@@ -79,7 +79,7 @@ function makeSound() {
   src.start(now, Math.random());
   lfo.start(now);
 
-  // 馬達
+  // Motor
   const m1 = mk(ac.createOscillator());
   m1.frequency.value = 60;
   const m2 = mk(ac.createOscillator());
@@ -120,7 +120,7 @@ function makeSound() {
   };
 
   return {
-    // level 0~1、depth 0~1（吃刀深度）、chop 0~1（方角造成的斷續）
+    // level 0~1, depth 0~1 (cut depth), chop 0~1 (choppiness caused by the corners)
     set(level, depth, chop) {
       const t = ac.currentTime;
       g.gain.setTargetAtTime(Math.sqrt(clamp(level, 0, 1)) * 0.75, t, 0.04);
@@ -134,7 +134,7 @@ function makeSound() {
       if (ac.state !== 'running') return;
       const t = ac.currentTime;
       for (let i = 0; i < n; i++) {
-        // 冪律分佈：很多小聲、少數大聲
+        // Power-law distribution: many quiet, a few loud
         const e = Math.min(1, 0.05 * Math.random() ** -0.9);
         grain(t + Math.random() * 0.03, rand(2600, 6500), 0.32 * e, rand(0.004, 0.012));
       }
@@ -170,19 +170,19 @@ const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 
 export default {
   id: 'wood-lathe',
-  label: '木工車床',
+  label: 'Wood lathe',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v14M44 16v14" opacity=".45"/><path d="M8 18h7c3 0 3 3 6 3s3-3 6-3 3 3 6 3h7v4h-7c-3 0-3 3-6 3s-3-3-6-3-3 3-6 3H8z"/><path d="M27 32l9 12" /><path d="M30 31c2 1 3 3 2 5" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const rnd = seeded((Math.random() * 1e9) | 0);
     const wood = WOODS[Math.floor(rnd() * WOODS.length)];
-    const bgv = makeCanvas(stage); // 車床本體（靜態）
+    const bgv = makeCanvas(stage); // Lathe body (static)
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    /* ---------- 木頭狀態 ---------- */
-    const prof = new Float32Array(NPF).fill(SQ2); // 每一段目前的最大半徑（單位 A）
-    const noise1 = new Float32Array(NPF); // 年輪沿長度的起伏
+    /* ---------- Wood state ---------- */
+    const prof = new Float32Array(NPF).fill(SQ2); // Current maximum radius of each segment (in A)
+    const noise1 = new Float32Array(NPF); // Growth ring variation along the length
     {
       const ph = [rnd() * TAU, rnd() * TAU, rnd() * TAU];
       for (let i = 0; i < NPF; i++) {
@@ -196,7 +196,7 @@ export default {
     let theta = rnd() * TAU;
     let omega = SPIN;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let A = 30;
     let L = 300;
     let xL = 0;
@@ -215,7 +215,7 @@ export default {
     let img = null;
     let px32 = null;
 
-    // 刀尖（正規化：x 為長度比例 0~1，y 為離軸心距離，單位 A）
+    // Tool tip (normalized: x is the fraction of the length, 0~1; y is the distance from the axis, in A)
     const tool = { x: 0.32, y: SQ2 + 0.12, tx: 0.32, ty: SQ2 + 0.12 };
 
     const layout = () => {
@@ -256,7 +256,7 @@ export default {
         return gr;
       };
       const iron = [70, 74, 70];
-      // 床身與腳
+      // Bed and legs
       const legs = g.createLinearGradient(0, bedY, 0, bgv.h);
       legs.addColorStop(0, 'rgba(12,12,11,0.85)');
       legs.addColorStop(1, 'rgba(12,12,11,0)');
@@ -270,7 +270,7 @@ export default {
       g.fill();
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.fillRect(xL - head, bedY + A * 0.24, head + L + tail, A * 0.06);
-      // 床頭箱
+      // Headstock
       g.fillStyle = metal(axisY - 1.95 * A, bedY, [78, 82, 77]);
       g.beginPath();
       g.roundRect(xL - head, axisY - 1.95 * A, head - A * 0.42, bedY - axisY + 1.95 * A + 2, [A * 0.25, A * 0.25, 2, 2]);
@@ -278,7 +278,7 @@ export default {
       g.strokeStyle = 'rgba(255,248,236,0.12)';
       g.lineWidth = 1;
       g.stroke();
-      // 轉軸鼻端與撥爪
+      // Spindle nose and spur drive
       const spindle = g.createLinearGradient(0, axisY - A * 0.5, 0, axisY + A * 0.5);
       spindle.addColorStop(0, '#5c5f5b');
       spindle.addColorStop(0.3, '#c9c6bd');
@@ -287,7 +287,7 @@ export default {
       g.fillStyle = spindle;
       g.fillRect(xL - A * 0.44, axisY - A * 0.5, A * 0.4, A);
       g.fillRect(xL - A * 0.06, axisY - A * 0.3, A * 0.1, A * 0.6);
-      // 尾座
+      // Tailstock
       const tx0 = xR + A * 0.6;
       g.fillStyle = metal(axisY - 1.3 * A, bedY, [78, 82, 77]);
       g.beginPath();
@@ -300,7 +300,7 @@ export default {
       quill.addColorStop(1, '#2a2b28');
       g.fillStyle = quill;
       g.fillRect(xR + A * 0.18, axisY - A * 0.36, A * 0.44, A * 0.72);
-      // 活頂針
+      // Live center
       g.fillStyle = spindle;
       g.beginPath();
       g.moveTo(xR + A * 0.2, axisY - A * 0.28);
@@ -308,7 +308,7 @@ export default {
       g.lineTo(xR + A * 0.2, axisY + A * 0.28);
       g.closePath();
       g.fill();
-      // 刀架：橫桿 + 立柱
+      // Tool rest: bar + post
       const rx0 = xL + L * 0.03;
       const rx1 = xR - L * 0.03;
       g.fillStyle = metal(restY, restY + A * 0.22, [96, 98, 92]);
@@ -321,7 +321,7 @@ export default {
       g.fillRect(rx0 + 2, restY + 0.5, rx1 - rx0 - 4, 1);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let touched = false;
     let removeHint = null;
     let sound = null;
@@ -358,7 +358,7 @@ export default {
           removeHint = null;
         }
         sound ??= makeSound();
-        // 按在刀上就抓著刀走，按在別處刀尖就跳過去（手指不會擋住刀尖）
+        // Pressing on the tool grabs it and drags it along; pressing elsewhere makes the tip jump there (the finger never covers the tip)
         const s = tipScreen();
         const d = Math.hypot(p.x - s.x - A * 0.5, p.y - s.y - A * 1.1);
         if (d < A * 1.8) grab = { x: s.x - p.x, y: s.y - p.y };
@@ -393,7 +393,7 @@ export default {
       doneTimer = setTimeout(() => api.done(), 950);
     };
 
-    // 車削：刀尖附近每一段的半徑往刀尖的圓弧收
+    // Turning: segments near the tip shrink their radius down to the arc of the tool nose
     let removed = 0;
     const cut = (dt) => {
       const k = 1 - Math.exp(-dt * 18);
@@ -405,7 +405,7 @@ export default {
       const i1 = Math.min(NPF - 1, Math.ceil((tx + span) * NPF));
       const ci = clamp(Math.round(tx * NPF), 0, NPF - 1);
       const want = tool.ty;
-      const vmax = 2.4 * dt; // 每秒最多吃進 2.4A
+      const vmax = 2.4 * dt; // Cuts at most 2.4A per second
       removed = 0;
       for (let i = i0; i <= i1; i++) {
         const dx = ((i + 0.5) / NPF - tx) * (L / A);
@@ -417,7 +417,7 @@ export default {
           prof[i] = nr;
         }
       }
-      // 刀尖貼著剛削好的表面，不會穿進木頭
+      // The tip rides on the freshly cut surface and never passes into the wood
       tool.y = lerp(tool.y, Math.max(want, prof[ci] - 0.01), 1 - Math.exp(-dt * 20));
       return { removed: removed / dt, surf: prof[ci] };
     };
@@ -453,7 +453,7 @@ export default {
       ctx.lineWidth = c.w;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      // 捲曲的木屑：螺旋線
+      // Curled shavings: spirals
       const n = Math.ceil(c.turns * 10);
       for (let j = 0; j <= n; j++) {
         const a = (j / n) * c.turns * TAU;
@@ -470,7 +470,7 @@ export default {
       ctx.restore();
     };
 
-    /* ---------- 木頭繪製（逐像素） ---------- */
+    /* ---------- Wood rendering (per pixel) ---------- */
     const lx0 = -0.35;
     const ly0 = -0.6;
     const lz0 = 0.72;
@@ -498,7 +498,7 @@ export default {
       const er = wood.early;
       const lr = wood.late;
       const ringK = 1 / ringW;
-      // 每一欄的半徑、斜率、年輪起伏
+      // Radius, slope and growth ring variation for each column
       for (let i = 0; i < BW; i++) {
         const f = ((i + 0.5) / BW) * NPF - 0.5;
         const j = clamp(Math.floor(f), 0, NPF - 2);
@@ -506,14 +506,14 @@ export default {
         colR[i] = prof[j] + (prof[j + 1] - prof[j]) * t;
         const jm = Math.max(0, j - 2);
         const jp = Math.min(NPF - 1, j + 3);
-        colS[i] = ((prof[jp] - prof[jm]) / (jp - jm)) * (NPF / L) * A; // dr/dx（無因次）
+        colS[i] = ((prof[jp] - prof[jm]) / (jp - jm)) * (NPF / L) * A; // dr/dx (dimensionless)
         colN[i] = noise1[j];
         colOil[i] = clamp((xL + (i + 0.5) * cs - oilX) / (-A * 1.2), 0, 1);
       }
       const yOff = (by - axisY) / A;
       const step = cs / A;
       for (let py = 0; py < BH; py++) {
-        const y = yOff + (py + 0.5) * step; // 單位 A，往下為正
+        const y = yOff + (py + 0.5) * step; // In A, positive downward
         const yc = y * c;
         const ys = y * s;
         const y2 = y * y;
@@ -522,7 +522,7 @@ export default {
           const rc = colR[i];
           if (y2 > rc * rc) continue;
           const w = Math.sqrt(rc * rc - y2);
-          // 三個限制取交集：方木兩組平行面 + 已車圓的圓柱
+          // Intersect three constraints: the blank's two pairs of parallel faces + the turned cylinder
           let hi = w;
           let lo = -w;
           let act = 3;
@@ -549,7 +549,7 @@ export default {
             if (l2 > lo) lo = l2;
           } else if (Math.abs(ys) > 1) continue;
           const chord = hi - lo;
-          // 方角掃過的殘影
+          // Motion blur left by the spinning corners
           let alpha = 1;
           if (chord <= 0) {
             if (rc <= 1.001) continue;
@@ -579,7 +579,7 @@ export default {
             ny = -sgC * s;
             nz = sgC * c;
           }
-          // 木頭座標的年輪
+          // Growth rings in wood coordinates
           const p = yc + zf * s;
           const q = -ys + zf * c;
           const dp = p - pithP;
@@ -602,13 +602,13 @@ export default {
             const n4 = n2 * n2;
             sp = n4 * n4 * n4 * 26;
           } else {
-            // 鋸過的粗糙面：偏灰、偏暗
+            // Rough sawn faces: grayer and darker
             lit *= 0.86 + fib * 0.08;
             r0 = r0 * 0.86 + 18;
             g0 = g0 * 0.86 + 16;
             b0 = b0 * 0.86 + 14;
           }
-          // 上油：顏色變深、變飽和、出現亮面
+          // Oiling: the color gets darker and more saturated, and highlights appear
           const oil = colOil[i];
           if (oil > 0) {
             const k = oil * 0.32;
@@ -645,7 +645,7 @@ export default {
       const w1 = A * 0.3;
       const e1 = { x: s.x + ux * shaft, y: s.y + uy * shaft };
       const e2 = { x: e1.x + ux * hand, y: e1.y + uy * hand };
-      // 影子
+      // Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.beginPath();
       ctx.moveTo(s.x + A * 0.15, s.y + A * 0.35);
@@ -664,11 +664,11 @@ export default {
         ctx.lineTo(p1.x, p1.y);
         ctx.stroke();
       };
-      // 木柄、銅箍
+      // Wooden handle, brass ferrule
       bar({ x: e1.x + ux * A * 0.2, y: e1.y + uy * A * 0.2 }, e2, w1, ['#dca86e', '#a8693a', '#5e3518'], 'round');
       bar({ x: e1.x - ux * A * 0.1, y: e1.y - uy * A * 0.1 }, { x: e1.x + ux * A * 0.38, y: e1.y + uy * A * 0.38 }, w1 * 0.86, ['#f0cf8a', '#b8873e', '#6a4818'], 'butt');
       ctx.lineCap = 'butt';
-      // 鋼刀身（圓口車刀，中間一道溝）
+      // Steel shaft (round-nose tool with a flute down the middle)
       const sg = ctx.createLinearGradient(s.x + nx * w0, s.y + ny * w0, s.x - nx * w0, s.y - ny * w0);
       sg.addColorStop(0, '#e9e6de');
       sg.addColorStop(0.35, '#9b9a94');
@@ -697,7 +697,7 @@ export default {
       ctx.stroke();
     };
 
-    // 頂針端跟著轉的小標記
+    // Small mark at the center end that turns with the wood
     const drawSpin = () => {
       const r = A * 0.42;
       for (let k = 0; k < 2; k++) {
@@ -715,9 +715,9 @@ export default {
       let oilX = -1e9;
       if (finishing) {
         fin = Math.min(1.3, fin + dt / 1.5);
-        // 剩下一點點的方角自動修掉
+        // Small leftover bits of the corners get trimmed off automatically
         for (let i = 0; i < NPF; i++) if (prof[i] > 1) prof[i] = Math.max(1, prof[i] - dt * 3);
-        // 砂紙磨過：刀痕變平順
+        // Sanding: tool marks smooth out
         for (let pass = 0; pass < (fin < 0.5 ? 3 : 0); pass++) {
           let prev = prof[0];
           for (let i = 1; i < NPF - 1; i++) {
@@ -737,7 +737,7 @@ export default {
         const held = pid !== null;
         const st = cut(dt);
         const contact = tool.y <= st.surf + 0.03;
-        const rate = st.removed; // A·段/秒
+        const rate = st.removed; // A·segments per second
         const corners = st.surf > 1.01;
         const level = held && contact ? clamp(0.35 + rate * 0.012, 0, 1) : 0;
         const depth = clamp((SQ2 - tool.y) / (SQ2 - R_MIN), 0, 1);
@@ -746,7 +746,7 @@ export default {
           spawnChips(rate * 0.25, corners, dt);
           sound?.chips(Math.min(6, Math.ceil(rate * dt * 0.6)));
         }
-        // 方角每撞到刀一次：敲擊聲 + 震動
+        // Each time a corner hits the tool: knock sound + vibration
         cornerPhase += (omega * dt * 4) / TAU;
         if (cornerPhase >= 1) {
           cornerPhase %= 1;
@@ -759,7 +759,7 @@ export default {
       }
       theta += omega * dt;
 
-      // 木屑
+      // Shavings
       v.clear();
       renderWood(oilX, gloss);
       ctx.imageSmoothingEnabled = true;

@@ -1,6 +1,6 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, ease, reducedMotion } from '../kit.js';
 
-// 顏色漸層排序：四個角固定（小圓點），把被打亂的色塊換回漸層裡該在的位置。
+// Color gradient puzzle: the four corners stay fixed (marked with small dots); swap the shuffled tiles back to their places in the gradient.
 
 const TOP = 76;
 const BOTTOM = 28;
@@ -19,7 +19,7 @@ const labToLinear = ([L, a, b]) => {
 const gamma = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
 const toRgb = (lab) => labToLinear(lab).map((c) => Math.round(clamp(gamma(clamp(c, 0, 1)), 0, 1) * 255));
 const inGamut = (lab) => labToLinear(lab).every((c) => c > -0.001 && c < 1.001);
-// OKLCH → OKLab，彩度超出 sRGB 就往下壓
+// OKLCH → OKLab; lowers chroma until the color fits in sRGB
 const fromLch = (L, C, h) => {
   const r = (h * Math.PI) / 180;
   let lab;
@@ -33,9 +33,9 @@ const mix = (p, q, t) => p.map((v, i) => lerp(v, q[i], t));
 const bilinear = (k, u, v) => mix(mix(k[0], k[1], u), mix(k[2], k[3], u), v);
 const deltaE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
-// 每局一組柔和的四角色 [左上, 右上, 左下, 右下]：一條對角線走明暗，另一條走色相
+// One set of soft corner colors per round [top-left, top-right, bottom-left, bottom-right]: one diagonal varies lightness, the other varies hue
 function pickCorners() {
-  // 藍、紫、洋紅最多只佔一角，避免整片藍紫漸層
+  // Blue, purple and magenta take at most one corner, to avoid an all blue-purple gradient
   const deg = (h) => ((h % 360) + 360) % 360;
   const cool = (h) => deg(h) > 230 && deg(h) < 335;
   let hues;
@@ -47,7 +47,7 @@ function pickCorners() {
   const L = [rand(0.82, 0.86), rand(0.69, 0.74), rand(0.6, 0.65), rand(0.48, 0.53)];
   const C = [rand(0.06, 0.085), rand(0.08, 0.11), rand(0.08, 0.11), rand(0.06, 0.09)];
   let k = hues.map((h, i) => fromLch(L[i], C[i], h));
-  // 隨機鏡射/轉置，亮角不一定在左上
+  // Randomly mirror/transpose so the light corner isn't always top-left
   if (Math.random() < 0.5) k = [k[1], k[0], k[3], k[2]];
   if (Math.random() < 0.5) k = [k[2], k[3], k[0], k[1]];
   if (Math.random() < 0.5) k = [k[0], k[2], k[1], k[3]];
@@ -56,14 +56,14 @@ function pickCorners() {
 
 export default {
   id: 'hue-sort',
-  label: '顏色漸層排序',
+  label: 'Color gradient puzzle',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="10" height="10" rx="2.5"/><rect x="19" y="6" width="10" height="10" rx="2.5" opacity=".8"/><rect x="32" y="6" width="10" height="10" rx="2.5" opacity=".6"/><rect x="6" y="19" width="10" height="10" rx="2.5" opacity=".8"/><rect x="19" y="19" width="10" height="10" rx="2.5" opacity=".6"/><rect x="32" y="19" width="10" height="10" rx="2.5" opacity=".45"/><rect x="6" y="32" width="10" height="10" rx="2.5" opacity=".6"/><rect x="19" y="32" width="10" height="10" rx="2.5" opacity=".45"/><rect x="32" y="32" width="10" height="10" rx="2.5" opacity=".3"/><circle cx="11" cy="11" r=".8"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    // 邏輯格固定是直的（cols < rows），橫向螢幕時整個轉置顯示
+    // The logical grid is always portrait (cols < rows); landscape screens display it transposed
     const short = Math.min(v.w - 32, v.h - TOP - BOTTOM) >= 330 ? 5 : 4;
     const cols = short;
     const rows = short + 1;
@@ -93,7 +93,7 @@ export default {
       glow: 0,
     }));
 
-    // 打亂 8–12 格：每格至少離家兩步，看得出來
+    // Shuffle 8–12 tiles, each at least two steps from home so the mix is visible
     const slots = cells.map((_, i) => i);
     const movable = cells.filter((c) => !c.fixed).map((c) => c.home);
     const k = Math.min(movable.length - 4, Math.round(rand(8, 12)));
@@ -112,7 +112,7 @@ export default {
     pick.forEach((home, j) => (slots[to[j]] = home));
     const mixed = new Set(pick);
 
-    let tr = false; // 是否轉置
+    let tr = false; // Whether the grid is transposed
     let dc = cols;
     let dr = rows;
     let cw = 0;
@@ -123,7 +123,7 @@ export default {
     let rad = 8;
     let dirty = true;
 
-    // 收尾用的平滑漸層（低解析度離屏，放大時自然內插）
+    // Smooth gradient for the ending (low-res offscreen canvas; scaling it up interpolates naturally)
     const smooth = document.createElement('canvas');
     const buildSmooth = () => {
       const W = dc * 8;
@@ -182,7 +182,7 @@ export default {
         slots.forEach((id, i) => ([cells[id].x, cells[id].y] = center(i)));
         first = false;
       }
-      // 還沒動手前，轉向後提示跟著新位置
+      // Until the first interaction, the hint moves to the new position after rotation
       if (!touched) {
         removeHint?.();
         const [x, y] = center(hintFrom);
@@ -194,7 +194,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let press = null; // { id, slot, x0, y0, ox, oy, px, py, moved }
     let dragged = null;
     let selected = -1;
@@ -210,7 +210,7 @@ export default {
     const complete = (last) => {
       finished = true;
       selected = -1;
-      // 漣漪從離最後一步最近的角落開始
+      // The ripple starts from the corner nearest the last move
       const [x, y] = disp(last);
       origin = [x < dc / 2 ? 0 : dc - 1, y < dr / 2 ? 0 : dr - 1];
       mergeT = 0;
@@ -239,7 +239,7 @@ export default {
     };
 
     const movableAt = (i) => i >= 0 && !cells[slots[i]].fixed;
-    // 碰到固定的角：彈一下表示「我不動」
+    // Touching a fixed corner: a bounce shows it can't move
     const boing = (i) => {
       if (reducedMotion) cells[slots[i]].glow = 0.6;
       else cells[slots[i]].sv -= 2.4;
@@ -306,13 +306,13 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const box = (x, y, w, h, r) => {
       ctx.beginPath();
       ctx.roundRect(x - w / 2, y - h / 2, w, h, r);
     };
 
-    // 收合時內側圓角變直角，只留整塊板子外圍的四個圓角
+    // While merging, inner corners turn square, leaving only the four outer corners of the board rounded
     const radii = (i, merge) => {
       const r = rad * (1 - merge);
       if (!merge) return r;
@@ -360,7 +360,7 @@ export default {
       }
     };
 
-    const SPREAD = 0.055; // 漣漪每格的延遲
+    const SPREAD = 0.055; // Ripple delay per tile
     const CELL_T = 0.42;
     const mergeEnd = () => Math.hypot(dc, dr) * SPREAD + CELL_T;
 
@@ -369,7 +369,7 @@ export default {
       const pad = gap * 1.4;
       const bw = cw * dc;
       const bh = ch * dr;
-      // 托盤
+      // Tray
       ctx.beginPath();
       ctx.roundRect(bx - pad, by - pad, bw + pad * 2, bh + pad * 2, rad + pad);
       ctx.fillStyle = 'rgba(0,0,0,0.2)';
@@ -406,7 +406,7 @@ export default {
         ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.fill();
       }
-      // 靜止的先畫，移動中、選取、拖曳中的疊在上面
+      // Draw resting tiles first; moving, selected and dragged tiles go on top
       const top = [];
       for (let i = 0; i < N; i++) {
         const c = cells[slots[i]];

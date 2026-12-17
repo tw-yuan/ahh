@@ -1,16 +1,16 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, ease, reducedMotion } from '../kit.js';
 
-// 形狀配對，但沒有錯的答案（It goes in the square hole）：
-// 放進自己的洞會剛好卡住；放進塞得下的洞就掉進下面的箱子；塞不下就硬擠進去。
+// Shape sorter, but with no wrong answers (it goes in the square hole):
+// a piece fits snugly in its own hole, drops into the box below through any hole big enough, and gets forced through a hole too small.
 
 const TOP = 76;
 const BOTTOM = 28;
 const TAU = Math.PI * 2;
-const N = 180; // 輪廓取樣數：每 2 度一點，對稱角都落在取樣點上
+const N = 180; // Outline samples: one every 2 degrees, so every symmetry angle lands on a sample
 const COS = Float32Array.from({ length: N }, (_, k) => Math.cos((k / N) * TAU));
 const SIN = Float32Array.from({ length: N }, (_, k) => Math.sin((k / N) * TAU));
 
-/* ---------- 形狀（以原點為中心、半徑約 1 的單位路徑） ---------- */
+/* ---------- Shapes (unit paths centered on the origin, radius about 1) ---------- */
 const ring = (n, r, start = -Math.PI / 2) =>
   Array.from({ length: n }, (_, i) => [r * Math.cos(start + (i * TAU) / n), r * Math.sin(start + (i * TAU) / n)]);
 const rounded = (pts, r) => {
@@ -56,7 +56,7 @@ const plus = rounded(
   0.08,
 );
 
-// sym：轉幾度後形狀一樣（0 代表任何角度）；k：大小倍率。方形特別大，什麼都塞得進方形洞。
+// sym: rotation in degrees after which the shape looks the same (0 means any angle); k: size scale. The square is extra large, so everything fits through the square hole.
 const SQUARE = { path: rounded([[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]], 0.14), sym: 90, k: 1.35 };
 const SHAPES = [
   { path: circle, sym: 0, k: 1.05 },
@@ -66,7 +66,7 @@ const SHAPES = [
   { path: heart, sym: 360, k: 1 },
   { path: plus, sym: 90, k: 1 },
 ];
-const HOLE = 1.1; // 洞比積木大一點
+const HOLE = 1.1; // Holes are slightly larger than the pieces
 
 const COLORS = ['#a8c3a0', '#e6b17e', '#d98f86', '#8fb4c9', '#b39ac4', '#dcc68a', '#93c1b4'];
 
@@ -76,7 +76,7 @@ const shade = (hex, k) => {
   return `rgb(${f(n >> 16)} ${f((n >> 8) & 255)} ${f(n & 255)})`;
 };
 
-// 每個角度從中心到邊緣的距離（形狀都是以中心為準的星形區域，可以二分搜尋）
+// Distance from the center to the edge at each angle (every shape is star-shaped around its center, so binary search works)
 let probe = null;
 const profile = (path) => {
   probe ??= document.createElement('canvas').getContext('2d');
@@ -95,7 +95,7 @@ const profile = (path) => {
   return out;
 };
 
-// 積木 P 能不能穿過洞 H：試每個角度，找邊緣空隙最大的那個
+// Whether piece P can pass through hole H: try every angle and keep the one with the most edge clearance
 const fitInfo = (P, H) => {
   let best = -Infinity;
   let at = 0;
@@ -108,7 +108,7 @@ const fitInfo = (P, H) => {
   return { ok: best > 0.02, rot: (at / N) * TAU };
 };
 
-// 跟 rot 等價（依對稱性）且最接近 cur 的角度
+// The angle equivalent to rot (by symmetry) that is closest to cur
 const nearest = (shape, rot, cur) => {
   if (!shape.sym) return cur;
   const s = (shape.sym * Math.PI) / 180;
@@ -117,7 +117,7 @@ const nearest = (shape, rot, cur) => {
 
 export default {
   id: 'shape-fit',
-  label: '形狀配對',
+  label: 'Shape sorter',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="40" height="30" rx="6"/><circle cx="16" cy="24" r="6"/><path d="M32 17.5l7 12.5H25z" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -126,7 +126,7 @@ export default {
 
     for (const s of [SQUARE, ...SHAPES]) s.prof ??= profile(s.path);
 
-    // 方形洞一定在；其他隨機挑
+    // The square hole is always present; the others are picked at random
     const n = Math.random() < 0.5 ? 5 : 6;
     const colors = shuffle(COLORS);
     const holes = shuffle([SQUARE, ...shuffle(SHAPES).slice(0, n - 1)])
@@ -163,9 +163,9 @@ export default {
       };
     });
 
-    let c = 100; // 每格大小
-    let R = 34; // 積木基準半徑
-    let HR = 37; // 洞基準半徑
+    let c = 100; // Cell size
+    let R = 34; // Base piece radius
+    let HR = 37; // Base hole radius
     let depth = 6;
     let board = { x: 0, y: 0, w: 0, h: 0, t: 12, m: 28 };
     const boardImg = document.createElement('canvas');
@@ -189,7 +189,7 @@ export default {
       return path;
     };
 
-    // 木箱（頂板 + 正面）和洞畫在離屏畫布，尺寸改變時才重畫
+    // The wooden box (top board + front) and the holes go on an offscreen canvas, redrawn only when the size changes
     const buildBoard = () => {
       const { m, t } = board;
       const dpr = v.dpr;
@@ -202,7 +202,7 @@ export default {
       const o = boardImg.getContext('2d');
       o.setTransform(dpr, 0, 0, dpr, m * dpr, m * dpr);
       const rr = c * 0.16;
-      // 箱子正面與桌上的影子
+      // Box front and its shadow on the table
       o.save();
       o.shadowColor = 'rgba(0,0,0,0.55)';
       o.shadowBlur = 26 * dpr;
@@ -215,7 +215,7 @@ export default {
       o.fillStyle = fg;
       o.fill();
       o.restore();
-      // 頂板
+      // Top board
       o.save();
       o.beginPath();
       o.roundRect(0, 0, board.w, board.h, rr);
@@ -247,7 +247,7 @@ export default {
       o.strokeStyle = 'rgba(255,230,200,0.14)';
       o.lineWidth = 1.5;
       o.stroke();
-      // 洞底（深色，看起來底下是空的箱子）
+      // Hole bottoms (dark, so the box looks hollow underneath)
       for (const h of holes) {
         o.save();
         const p = place2(o, h.shape.path, h.x - board.x, h.y - board.y, 0, HR * h.shape.k);
@@ -258,7 +258,7 @@ export default {
         o.fill(p);
         o.restore();
       }
-      // 洞內上緣的陰影另一層，蓋在放進去的積木上
+      // The shadow under each hole's upper rim goes on a separate layer, drawn over pieces placed in the hole
       const s = shadeImg.getContext('2d');
       s.setTransform(dpr, 0, 0, dpr, m * dpr, m * dpr);
       s.clearRect(-m, -m, W, H);
@@ -321,7 +321,7 @@ export default {
         else if (p.state === 'rest') [p.x, p.y, p.vx, p.vy] = [p.hx, p.hy, 0, 0];
       }
       buildBoard();
-      // 還沒動手前，轉向後提示跟著新位置
+      // Before the first touch, the hint follows the new positions after a rotation
       if (!touched) {
         removeHint?.();
         removeHint = api.hint({ x: hinted.hx, y: hinted.hy, toX: hinted.hole.x, toY: hinted.hole.y });
@@ -331,11 +331,11 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 互動與音效 ---------- */
+    /* ---------- Input and sound ---------- */
     let drag = null; // { p, id, ox, oy, px, py, rot }
     let finished = false;
     let glowT = -1;
-    let moveT = 0; // 完成後箱子滑到畫面正中央
+    let moveT = 0; // After the game ends, the box slides to the center of the screen
     const shake = { t: 0, a: 0 };
     let tremble = 0;
     const timers = [];
@@ -349,7 +349,7 @@ export default {
       shake.t = 0;
     };
 
-    // 空心木箱：咚一聲、木塊在裡面喀啦喀啦、一點回音
+    // Hollow wooden box: a thud, blocks rattling inside, a little echo
     const boxSound = () => {
       api.sfx.thud({ pitch: 0.6, gain: 1 });
       api.sfx.tick({ pitch: 0.5, gain: 0.5 });
@@ -360,7 +360,7 @@ export default {
       bump(2.4);
     };
 
-    // 吸附範圍內最近的洞（以洞的大小正規化距離）
+    // Nearest hole within snapping range (distance normalized by hole size)
     const nearHole = (x, y) => {
       let best = null;
       let bd = 1;
@@ -371,7 +371,7 @@ export default {
       return best && { h: best, f: 1 - bd };
     };
 
-    // 對這個洞最順的角度：自己的洞對齊；別的洞用最塞得進去的角度
+    // Best angle for this hole: align with its own hole; for other holes, use the angle that fits best
     const rotFor = (p, h, cur) =>
       h === p.hole ? nearest(p.shape, 0, cur) : nearest(p.shape, p.fits.get(h).rot, cur);
 
@@ -391,7 +391,7 @@ export default {
       finished = true;
       later(() => (glowT = 0), 120);
       if (pieces.some((q) => q.state === 'gone')) {
-        // 箱子裡有東西：搖一搖
+        // Something is in the box: shake it
         later(() => {
           [0, 55, 100, 160, 215, 290].forEach((ms) =>
             later(() => api.sfx.tick({ pitch: rand(0.5, 0.9), gain: rand(0.25, 0.4) }), ms));
@@ -444,7 +444,7 @@ export default {
           return;
         }
         if (h.filled) {
-          // 已經有主人的洞：彈回去
+          // Hole already taken: bounce back
           api.sfx.tick({ pitch: 0.62, gain: 0.45 });
           api.haptic(6);
           if (!reducedMotion) p.vr += (Math.random() < 0.5 ? -1 : 1) * 7;
@@ -469,8 +469,8 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
-    // 一塊有厚度的積木。path 在 (x, y) 為中心、轉 rot、放大 size 的座標系
+    /* ---------- Drawing ---------- */
+    // A piece with thickness. path uses a coordinate system centered at (x, y), rotated by rot, and scaled by size
     const body = (p, path, x, y, rot, size, d, shadow) => {
       ctx.fillStyle = p.side;
       for (let k = d; k > 0; k -= 1.5) {
@@ -488,7 +488,7 @@ export default {
       place2(ctx, path, x, y, rot, size);
       ctx.fillStyle = p.color;
       ctx.fill(path);
-      // 光從上方來：漸層方向不跟著積木轉
+      // Light comes from above: the gradient direction does not rotate with the piece
       const gx = Math.sin(rot) / size;
       const gy = Math.cos(rot) / size;
       const r = R * p.shape.k;
@@ -504,7 +504,7 @@ export default {
       ctx.restore();
     };
 
-    // 硬擠時的變形：積木輪廓往洞的輪廓靠（壓扁、拉長）
+    // Deformation while forcing: the piece outline moves toward the hole outline (squashing and stretching)
     const morph = (p, m) => {
       const { h } = p.into;
       const s = ((Math.round((p.rot / TAU) * N) % N) + N) % N;
@@ -561,7 +561,7 @@ export default {
       v.clear();
       const { m } = board;
       ctx.save();
-      // 箱子這一組：完成時置中、掉東西時震一下
+      // Box group: centers at the end and shakes when something drops in
       let ox = 0;
       let oy = 0;
       if (moveT > 0) {
@@ -592,7 +592,7 @@ export default {
         ctx.fillRect(board.x, board.y, board.w, board.h);
         ctx.restore();
       }
-      // 正在卡進去、或正在被硬擠的積木
+      // Pieces snapping in or being forced through
       for (const p of pieces) {
         if (p.state === 'snap') body(p, p.shape.path, p.x, p.y, p.rot, R * p.shape.k, depth * (1 - p.t) + 2 * p.t, 4 * (1 - p.t));
         if (p.state === 'into' && p.into.t < timing(p.into).pop) {
@@ -626,7 +626,7 @@ export default {
       }
       [p.x, p.y, p.rot] = [h.x, h.y, a.rot];
       if (a.t < pop) {
-        // 硬擠：一推一縮、越擠越進去，伴隨橡膠吱吱聲
+        // Forcing: push and recoil, sinking deeper each time, with a rubbery squeak
         const u = (a.t - app) / (pop - app);
         a.m = clamp(ease.inOutSine(u) + 0.16 * Math.sin(u * Math.PI * 3) * (1 - u), 0, 1);
         a.path = morph(p, a.m);
@@ -639,7 +639,7 @@ export default {
         return;
       }
       if (a.squeeze && !a.popped) {
-        // 噗！擠過去了
+        // Pop! It squeezed through
         a.popped = true;
         a.path = morph(p, 1);
         a.hiss?.stop();
@@ -678,7 +678,7 @@ export default {
           p.lift += (1 - p.lift) * kf;
           anim = true;
         } else if (p.state === 'rest') {
-          // 彈簧回原位，稍微過頭一點點
+          // Spring back to the home position, overshooting slightly
           p.vx += (p.hx - p.x) * 170 * dt;
           p.vy += (p.hy - p.y) * 170 * dt;
           p.vr += (p.rot0 - p.rot) * 170 * dt;

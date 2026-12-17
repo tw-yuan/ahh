@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 玉子燒：按住在方鍋裡倒蛋液，蛋液攤開、凝固；往前滑把蛋皮捲起來，重複三層；
-// 最後一刀切開，看到螺旋的層次切面。沒有失敗，只有色澤深淺。
+// Tamagoyaki: hold to pour egg into the square pan, where it spreads and sets. Swipe forward to roll up the egg sheet. Repeat for three layers.
+// A final cut reveals the spiral layers in cross section. There is no failing, only lighter or darker browning.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const GW = 36; // 蛋液格子
-const ASPECT = 1.3; // 鍋子 長 / 寬
-const SUB = 4; // 每格畫幾個像素
+const GW = 36; // Egg grid
+const ASPECT = 1.3; // Pan length / width
+const SUB = 4; // Pixels drawn per cell
 const LAYERS = 3;
-const POUR_T = 1.7; // 倒完一層大約幾秒
+const POUR_T = 1.7; // Roughly how many seconds it takes to pour one layer
 
 const RAW = [244, 156, 28];
 const COOK = [251, 214, 104];
@@ -18,7 +18,7 @@ const BROWN = [196, 124, 48];
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
-// 滋滋聲：高通白雜訊 + 隨機爆點；捲動的悶響
+// Sizzle: highpassed white noise + random pops; a dull thud from rolling
 function makeSound() {
   const ac = audioContext();
   const out = audioOut();
@@ -43,7 +43,7 @@ function makeSound() {
     s.start(now, Math.random());
     return s;
   };
-  // 滋滋
+  // Sizzle
   const hp = mk(ac.createBiquadFilter());
   hp.type = 'highpass';
   hp.frequency.value = 2000;
@@ -55,7 +55,7 @@ function makeSound() {
   const sg = mk(ac.createGain());
   sg.gain.value = 0;
   loopSrc(white).connect(hp).connect(pk).connect(sg).connect(out);
-  // 捲動、推回去的悶響
+  // Dull thud from rolling and pushing the roll back
   const lp = mk(ac.createBiquadFilter());
   lp.type = 'lowpass';
   lp.frequency.value = 260;
@@ -91,7 +91,7 @@ function makeSound() {
     sizzle(level) {
       sg.gain.setTargetAtTime(clamp(level, 0, 1) * 0.32, ac.currentTime, 0.08);
     },
-    // 油爆：大量小聲、少數大聲
+    // Oil pops: many quiet, a few loud
     crackle(n) {
       if (ac.state !== 'running') return;
       const t = ac.currentTime;
@@ -144,23 +144,23 @@ function makeSound() {
 
 export default {
   id: 'tamagoyaki',
-  label: '玉子燒',
+  label: 'Tamagoyaki',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11" width="34" height="26" rx="8"/><path d="M24 24.5a2 2 0 0 1-3-1.5 3.5 3.5 0 0 1 4-4 5.5 5.5 0 0 1 5.5 5.5 7.5 7.5 0 0 1-7.5 7.5 9 9 0 0 1-9-9" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const rnd = seeded((Math.random() * 1e9) | 0);
-    const bgv = makeCanvas(stage); // 鍋子或砧板（靜態）
+    const bgv = makeCanvas(stage); // Pan or cutting board (static)
     const v = makeCanvas(stage);
     const { ctx } = v;
     const GH = Math.round(GW * ASPECT);
     const NC = GW * GH;
-    const E = new Float32Array(NC); // 蛋液量
-    const Kc = new Float32Array(NC); // 熟度 0~1
+    const E = new Float32Array(NC); // Amount of egg
+    const Kc = new Float32Array(NC); // Doneness 0~1
     const GX = new Float32Array(NC);
     const GY = new Float32Array(NC);
     const IW = GW * SUB;
     const IH = GH * SUB;
-    const NOISE = new Float32Array(IW * IH); // 焦斑
+    const NOISE = new Float32Array(IW * IH); // Browning spots
     {
       const spots = Array.from({ length: 220 }, () => [rnd() * IW, rnd() * IH, 1.5 + rnd() * 4, 0.3 + rnd() * 0.7]);
       for (const [sx, sy, r, a] of spots) {
@@ -171,7 +171,7 @@ export default {
         }
       }
     }
-    // 靠鍋邊的地方熟得快、比較焦
+    // Areas near the pan edges cook faster and brown more
     const EDGE = new Float32Array(IW * IH);
     for (let y = 0; y < IH; y++) {
       for (let x = 0; x < IW; x++) {
@@ -181,14 +181,14 @@ export default {
     }
     const V_LAYER = NC * 1.0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let pw = 200;
     let ph = 260;
     let px = 0;
     let py = 0;
     let rim = 10;
     let cell = 6;
-    let board = null; // 砧板階段的位置
+    let board = null; // Position during the cutting board stage
     const buf = document.createElement('canvas');
     buf.width = IW;
     buf.height = IH;
@@ -215,7 +215,7 @@ export default {
     };
 
     const drawPan = (g) => {
-      // 把手（往下延伸到畫面外也沒關係）
+      // Handle (it can extend off the screen at the bottom)
       const hx = px + pw / 2;
       const hy = py + ph + rim;
       const hw = pw * 0.13;
@@ -235,7 +235,7 @@ export default {
       g.beginPath();
       g.roundRect(hx - hw * 0.32, hy - 2, hw * 0.64, pw * 0.16, 3);
       g.fill();
-      // 銅鍋外框
+      // Copper pan rim
       const outer = g.createLinearGradient(px - rim, py - rim, px + pw + rim, py + ph + rim);
       outer.addColorStop(0, '#e6a274');
       outer.addColorStop(0.3, '#b8683e');
@@ -252,7 +252,7 @@ export default {
       g.strokeStyle = 'rgba(255,236,210,0.35)';
       g.lineWidth = 1;
       g.stroke();
-      // 內壁斜面
+      // Sloped inner wall
       const wall = g.createLinearGradient(px, py, px + pw, py + ph);
       wall.addColorStop(0, '#3a2c24');
       wall.addColorStop(1, '#6e5444');
@@ -260,7 +260,7 @@ export default {
       g.beginPath();
       g.roundRect(px - rim * 0.35, py - rim * 0.35, pw + rim * 0.7, ph + rim * 0.7, rim * 0.7);
       g.fill();
-      // 鍋底：養過的鐵面，有一點油光
+      // Pan bottom: seasoned iron with a slight oil sheen
       const floor = g.createRadialGradient(px + pw * 0.4, py + ph * 0.4, pw * 0.1, px + pw / 2, py + ph / 2, ph * 0.75);
       floor.addColorStop(0, '#3b3632');
       floor.addColorStop(1, '#1c1916');
@@ -289,7 +289,7 @@ export default {
       g.beginPath();
       g.roundRect(b.x, b.y, b.w, b.h, 14);
       g.fill();
-      // 木紋
+      // Wood grain
       g.save();
       g.clip();
       const r2 = seeded(7);
@@ -331,7 +331,7 @@ export default {
       g.globalAlpha = 1;
     };
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
     let phase = 'pour'; // pour → roll → back → … → board → cut → reveal
     let layer = 0;
     let poured = 0;
@@ -342,9 +342,9 @@ export default {
     let hinted = {};
     let sound = null;
     let doneTimer = 0;
-    // 蛋捲
+    // Egg roll
     let rollVol = 0;
-    let rollY = 0; // 蛋捲中心（從鍋子內側上緣算起，px）
+    let rollY = 0; // Center of the egg roll (measured from the top inner edge of the pan, px)
     let rollAng = 0;
     let rollFrom = 0;
     let prog = 0;
@@ -354,7 +354,7 @@ export default {
     const layerCook = [];
     let cookSum = 0;
     let cookN = 0;
-    // 砧板與切
+    // Cutting board and cutting
     let move = 0;
     let knife = null;
     let cutX = 0.5;
@@ -424,7 +424,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 蛋液 ---------- */
+    /* ---------- Egg ---------- */
     const pour = (dt) => {
       const { gx, gy } = toGrid(ptr);
       const amt = Math.min((V_LAYER / POUR_T) * dt, V_LAYER - poured);
@@ -441,7 +441,7 @@ export default {
         for (let i = i0; i <= i1; i++) {
           const k = j * GW + i;
           const w = Math.exp(-((i - gx) ** 2 + (j - gy) ** 2) / (r * r)) / wsum;
-          // 新倒進來的蛋液會稀釋原本的熟度
+          // Newly poured egg dilutes the existing doneness
           const e0 = E[k];
           E[k] += amt * w;
           Kc[k] = (Kc[k] * e0) / E[k];
@@ -449,10 +449,10 @@ export default {
       }
     };
 
-    // 攤開：厚的地方流得快，熟了就流不動
+    // Spreading: thick areas flow faster, and cooked egg stops flowing
     const FX = new Float32Array(NC);
     const flow = (dt) => {
-      // 每秒固定的迭代次數：掉幀時也攤得一樣開
+      // Use a fixed number of iterations per second, so the egg spreads the same amount even when frames drop
       const iters = clamp(Math.round(dt * 420), 1, 21);
       for (let it = 0; it < iters; it++) {
         for (let j = 0; j < GH; j++) {
@@ -503,7 +503,7 @@ export default {
       return [wet / NC, any / NC];
     };
 
-    // 蛋捲中心經過的列：蛋皮被捲進去
+    // Rows the center of the roll passes over: the egg sheet gets rolled in
     const consume = (yPx) => {
       const jEnd = Math.min(GH, Math.floor(yPx / cell));
       for (let j = 0; j < jEnd; j++) {
@@ -520,7 +520,7 @@ export default {
       }
     };
 
-    /* ---------- 繪製蛋液（逐像素） ---------- */
+    /* ---------- Egg rendering (per pixel) ---------- */
     const renderEgg = () => {
       for (let j = 0; j < GH; j++) {
         for (let i = 0; i < GW; i++) {
@@ -558,14 +558,14 @@ export default {
           const al = Math.min(1, (e - 0.05) / 0.035);
           const nz = NOISE[row + x];
           const br = Math.min(0.7, clamp((kk - 0.75) * 3.5, 0, 1) * clamp((nz - 0.55) * 1.2, 0, 1) * heat * 0.4 + clamp((kk - 0.45) * 2, 0, 1) * EDGE[row + x] * 0.5 * heat);
-          const deep = clamp((e - 1) * 0.2, 0, 0.3) * (1 - kk); // 厚的生蛋液顏色更深更橘
+          const deep = clamp((e - 1) * 0.2, 0, 0.3) * (1 - kk); // Thick raw egg looks deeper and more orange
           let r = RAW[0] + (COOK[0] - RAW[0]) * kk;
           let g = RAW[1] + (COOK[1] - RAW[1]) * kk;
           let bl = RAW[2] + (COOK[2] - RAW[2]) * kk;
           r += (BROWN[0] - r) * br;
           g += (BROWN[1] - g) * br;
           bl += (BROWN[2] - bl) * br;
-          // 光從左上：邊緣隆起的一側亮、另一側暗；生蛋液有濕亮的反光
+          // Light from the upper left: the raised side of an edge is bright and the other side dark; raw egg has a wet, glossy highlight
           const slope = -(gx * 0.7 + gy * 0.7);
           const sh = 1 + clamp(slope * 1.6, -0.3, 0.22) + (nz - 0.5) * 0.05 * kk;
           g *= 1 - deep * 0.25;
@@ -582,7 +582,7 @@ export default {
       bctx.putImageData(img, 0, 0);
     };
 
-    /* ---------- 蛋捲（俯視的圓柱） ---------- */
+    /* ---------- Egg roll (cylinder seen from above) ---------- */
     const PAT_H = 256;
     const pat = document.createElement('canvas');
     pat.width = 128;
@@ -605,7 +605,7 @@ export default {
           g.fillRect(x - rr, y + dy - rr, rr * 2, rr * 2);
         }
       }
-      // 蛋皮的接縫
+      // Seam of the egg sheet
       g.fillStyle = rgb(mixc(BROWN, [80, 40, 10], 0.3), 0.45);
       g.fillRect(0, PAT_H * 0.62, 128, 2);
     }
@@ -620,7 +620,7 @@ export default {
       const top = yc - d / 2;
       const col = outerTone();
       ctx.globalAlpha = alpha;
-      // 影子
+      // Shadow
       ctx.fillStyle = 'rgba(20,10,4,0.35)';
       ctx.beginPath();
       ctx.roundRect(x0 + 2, top + d * 0.15, x1 - x0, d * 0.95, d * 0.3);
@@ -639,7 +639,7 @@ export default {
       shade.addColorStop(0.3, 'rgba(60,30,8,0)');
       shade.addColorStop(0.7, 'rgba(60,30,8,0)');
       shade.addColorStop(1, 'rgba(60,30,8,0.5)');
-      // 表面的焦斑跟著滾動：可見的半圈切成幾條，從花紋圖取對應的角度
+      // Browning spots on the surface roll with it: split the visible half into strips and sample the matching angle from the pattern
       ctx.save();
       ctx.clip();
       const strips = 14;
@@ -671,12 +671,12 @@ export default {
         }
         ctx.stroke();
       }
-      // 圓柱的明暗與頂部的光
+      // Cylinder shading and highlight on top
       ctx.fillStyle = shade;
       ctx.fillRect(x0, top, x1 - x0, d);
       ctx.fillStyle = 'rgba(255,250,230,0.16)';
       ctx.fillRect(x0, top + d * 0.2, x1 - x0, d * 0.08);
-      // 兩端切口
+      // Cut faces at both ends
       for (const ex of [x0, x1]) {
         const eg = ctx.createLinearGradient(ex === x0 ? ex : ex - d * 0.25, 0, ex === x0 ? ex + d * 0.25 : ex, 0);
         eg.addColorStop(ex === x0 ? 0 : 1, 'rgba(60,30,8,0.3)');
@@ -688,7 +688,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    // 切面：圓角方形裡的螺旋層次（每一層的色澤跟煎的時間有關）
+    // Cross section: spiral layers inside a rounded square (the color of each layer depends on its cooking time)
     const drawFace = (cx, cy, w, h, k) => {
       if (w < 1) return;
       const tone = (c) => mixc(COOK, BROWN, clamp((c - 0.5) * 0.8, 0.06, 0.5));
@@ -717,7 +717,7 @@ export default {
         const s = 0.06 + 0.92 * t;
         const c = Math.cos(a);
         const si = Math.sin(a);
-        const ex = 0.6; // 超橢圓：方鍋煎出來的圓角方形
+        const ex = 0.6; // Superellipse: the rounded square shape a square pan produces
         return [cx + (w / 2) * s * Math.sign(c) * Math.abs(c) ** ex, cy + (h / 2) * s * Math.sign(si) * Math.abs(si) ** ex];
       };
       const seg = (from, to, style, lw, dx = 0, dy = 0) => {
@@ -735,18 +735,18 @@ export default {
       ctx.lineJoin = 'round';
       const L = Math.max(1, cols.length);
       const gap = (m / 2 / turns) * 0.92;
-      // 每一層蛋皮的顏色帶
+      // Color band for each egg layer
       for (let l = 0; l < L; l++) {
         const c = mixc([253, 226, 132], cols[l] ?? COOK, 0.35 + 0.15 * l);
         seg(l / L, (l + 1) / L, rgb(c), gap * 0.9, -gap * 0.35, -gap * 0.35);
       }
-      // 層與層之間煎上色的那一面
+      // The browned face between layers
       for (let l = 0; l < L; l++) {
         seg(l / L, (l + 1) / L, rgb(mixc(cols[l] ?? BROWN, [140, 70, 16], 0.35), 0.9), Math.max(1.6, m * 0.03));
       }
       seg(0, 1, 'rgba(255,248,210,0.45)', Math.max(0.8, m * 0.012), -m * 0.018, -m * 0.018);
       ctx.restore();
-      // 切面的濕亮
+      // Wet sheen on the cut face
       ctx.save();
       ctx.globalAlpha = Math.min(1, k * 2);
       const gl = ctx.createLinearGradient(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
@@ -759,7 +759,7 @@ export default {
       ctx.restore();
     };
 
-    // 砧板上的蛋捲位置
+    // Position of the egg roll on the cutting board
     const rollRect = () => {
       const d = rollD();
       const s = Math.min((board.w * 0.78) / pw, (board.h * 0.42) / d, 1.8);
@@ -808,7 +808,7 @@ export default {
     };
 
     const drawBowl = (p, k) => {
-      // 從左上方倒蛋液的碗口與蛋液柱
+      // Bowl rim and egg stream pouring from the upper left
       const bx = p.x - pw * 0.16;
       const by = p.y - pw * 0.24;
       const r = pw * 0.17;
@@ -823,14 +823,14 @@ export default {
       ctx.strokeStyle = 'rgba(255,240,200,0.6)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      // 落點的漣漪
+      // Ripples where the egg lands
       ctx.strokeStyle = 'rgba(255,220,150,0.5)';
       ctx.lineWidth = 1.5;
       const t = (performance.now() / 500) % 1;
       ctx.beginPath();
       ctx.ellipse(p.x, p.y, 6 + t * 14, 5 + t * 11, 0, 0, TAU);
       ctx.stroke();
-      // 藍釉陶碗（從上面看，往右下傾）
+      // Blue-glazed ceramic bowl (seen from above, tilted toward the lower right)
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
       ctx.arc(bx + 7, by + 11, r, 0, TAU);
@@ -848,7 +848,7 @@ export default {
       ctx.beginPath();
       ctx.arc(bx, by, r * 0.95, 0, TAU);
       ctx.stroke();
-      // 碗內壁
+      // Inner wall of the bowl
       const ig = ctx.createRadialGradient(bx + r * 0.25, by + r * 0.25, r * 0.1, bx, by, r * 0.86);
       ig.addColorStop(0, '#d9e3ea');
       ig.addColorStop(1, '#7f97ab');
@@ -856,7 +856,7 @@ export default {
       ctx.beginPath();
       ctx.arc(bx, by, r * 0.86, 0, TAU);
       ctx.fill();
-      // 蛋液往碗口集中成一彎
+      // Egg gathers in a curve at the bowl rim
       ctx.fillStyle = rgb(RAW);
       ctx.beginPath();
       ctx.ellipse(bx + r * 0.3, by + r * 0.22, r * 0.52, r * 0.44, 0.6, 0, TAU);
@@ -888,7 +888,7 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     let pourShow = 0;
     const stopLoop = loop((dt) => {
       let sizzle = 0;
@@ -913,7 +913,7 @@ export default {
         const d = rollD();
         const end = ph - d / 2;
         let target = clamp(rollFrom + prog, d / 2, end);
-        // 放開時捲過一半就自己捲完
+        // On release, finish rolling if the roll is past halfway
         if (pid === null && (target - d / 2) / Math.max(1, end - d / 2) > 0.55) {
           prog += dt * ph * 1.4;
           target = clamp(rollFrom + prog, d / 2, end);
@@ -948,7 +948,7 @@ export default {
           }
         }
       } else if (phase === 'back') {
-        // 把蛋捲推回鍋子另一端
+        // Push the egg roll back to the other end of the pan
         backT = Math.min(1, backT + dt / 0.6);
         const d = rollD();
         const ny = lerp(backFrom, d / 2, ease.inOutSine(backT));
@@ -976,7 +976,7 @@ export default {
       }
       sound?.sizzle(sizzle);
 
-      // 蛋皮上冒出、破掉的小氣泡
+      // Small bubbles that rise and pop on the egg sheet
       if (wetA > 0.04 && bubbles.length < 18 && Math.random() < dt * wetA * 30 && !reducedMotion) {
         for (let tries = 0; tries < 6; tries++) {
           const k = (Math.random() * NC) | 0;
@@ -1001,7 +1001,7 @@ export default {
         }
       }
 
-      // 蒸氣
+      // Steam
       steamT -= dt;
       if (steamT <= 0 && steam.length < 14 && (anyA > 0.2 || phase === 'reveal')) {
         steamT = rand(0.15, 0.35);
@@ -1009,7 +1009,7 @@ export default {
         steam.push({ x: area.x + rand(0.15, 0.85) * area.w, y: area.y + rand(0.2, 0.8) * area.h, r: rand(10, 22), t: 0, life: rand(1.2, 2), ph: rand(0, TAU) });
       }
 
-      // 畫
+      // Draw
       v.clear();
       if (phase === 'pour' || phase === 'roll' || phase === 'back') {
         renderEgg();
@@ -1043,7 +1043,7 @@ export default {
         }
         const d = rollD();
         if (rollVol > 0 || phase === 'roll') {
-          // 蛋捲前緣在蛋皮上投下的影子
+          // Shadow cast on the egg sheet by the front edge of the roll
           const yb = py + rollY + d / 2;
           const sg = ctx.createLinearGradient(0, yb - 2, 0, yb + d * 0.35);
           sg.addColorStop(0, 'rgba(30,14,4,0.4)');
@@ -1060,7 +1060,7 @@ export default {
         const d = rollD();
         const r = rollRect();
         if (phase === 'board') {
-          // 從鍋子移到砧板中央、放大
+          // Move from the pan to the center of the board and scale up
           const e = ease.inOutSine(move);
           const x0 = lerp(px + 1, r.x, e);
           const x1 = lerp(px + pw - 1, r.x + r.w, e);
@@ -1070,7 +1070,7 @@ export default {
           drawRoll(r.x, r.x + r.w, r.y + r.h / 2, r.h, rollAng);
           if (knife) drawKnife(knife.x, knife.y, r);
         } else {
-          // 切開：左半留著，右半立起來露出切面
+          // Cut: the left half stays, and the right half stands up to show the cross section
           const e = ease.outCubic(reveal);
           const xc = r.x + r.w * cutX;
           const gap = r.h * 0.12 * e;

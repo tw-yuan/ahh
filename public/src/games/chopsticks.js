@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion } from '../kit.js';
 
-// 拆免洗筷：從筷頭往外拉，裂縫一路往下走；裂到底啪一聲乾淨分開，收到旁邊排好。共三雙。
+// Splitting disposable chopsticks: pull outward from the top end and the crack runs down. When it reaches the bottom, the pair snaps cleanly apart and moves aside into a neat row. Three pairs in total.
 
 const TOP = 76;
 const BOTTOM = 28;
 const PAIRS = 3;
-const WT = 0.034; // 筷頭寬（筷長為 1）
-const WB = 0.019; // 筷尖寬
-const TH = 0.17; // 裂到底時每根往外張的角度（弧度）
-const GAP = 0.024; // 拆好並排時兩根的間距
+const WT = 0.034; // Width at the top end (chopstick length is 1)
+const WB = 0.019; // Width at the tip
+const TH = 0.17; // Outward angle of each chopstick once fully split (radians)
+const GAP = 0.024; // Gap between the two chopsticks when they lie side by side after splitting
 const SEG = 40;
 const ENTER_T = 0.55;
 const SNAP_T = 0.6;
@@ -33,7 +33,7 @@ const mix = (a, b, t) => ({
   k: lerp(a.k, b.k, t),
 });
 
-// 一根筷子的木紋：沿著筷身、微微起伏的細線
+// Wood grain on one chopstick: thin, slightly wavy lines along its length
 function makeGrain() {
   return Array.from({ length: 6 + Math.floor(rand(0, 3)) }, () => {
     const full = Math.random() < 0.5;
@@ -59,7 +59,7 @@ const mkGeo = () => ({
 
 export default {
   id: 'chopsticks',
-  label: '拆免洗筷',
+  label: 'Splitting chopsticks',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 7l8 35M32.5 7l-8 35"/><path d="M24 6v5M19.5 9.5l1.5 1.8M28.5 9.5L27 11.3" opacity=".55"/></svg>`,
 
   mount(stage, api) {
@@ -84,13 +84,13 @@ export default {
       const availH = v.h - TOP - 16 - BOTTOM;
       const Ls = Math.min(620, availH * 0.9);
       if (v.w - 32 >= Ls) {
-        // 寬畫面：拆好的筷子直立收在右邊
+        // Wide screen: split chopsticks stand upright on the right
         mode = 'side';
         L = Ls;
         cx = (v.w - L) / 2 + 0.26 * L;
         y0 = TOP + 16 + (availH - L) / 2;
       } else {
-        // 直向：拆好的筷子橫躺疊在下方
+        // Portrait: split chopsticks lie stacked horizontally at the bottom
         mode = 'bottom';
         Lt = Math.min(v.w * 0.72, 320);
         pairH = (2 * WT + GAP) * Lt;
@@ -116,7 +116,7 @@ export default {
       });
     };
 
-    // 拖多遠會整雙裂到底
+    // How far to drag to split the whole pair
     const span = () => clamp(Math.min(v.w * 0.4, L * 0.5), 140, 280);
 
     const newPair = (i) => ({
@@ -138,9 +138,9 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 位置 ---------- */
+    /* ---------- Position ---------- */
 
-    // pose：筷身內緣中點的位置、旋轉、縮放
+    // pose: position of the midpoint of the inner edge, plus rotation and scale
     const restPose = (side) => ({ x: cx + (side * GAP * L) / 2, y: y0 + L / 2, rot: 0, k: 1 });
     const splitPose = (side) => ({
       x: cx + 0.5 * L * Math.sin(side * TH),
@@ -181,11 +181,11 @@ export default {
       return { pose: slotPose(p.i, side), lift: 0 };
     };
 
-    /* ---------- 形狀 ---------- */
+    /* ---------- Shape ---------- */
 
     const geo = { [-1]: mkGeo(), 1: mkGeo() };
 
-    // 從筷尖往上積分出內緣；c 以上的部分往外彎 th，b 是彎曲過渡長度
+    // Integrate the inner edge upward from the tip; the part above c bends outward by th, and b is the length of the bend transition
     const build = (side, c, th, b) => {
       const { P, N } = geo[side];
       const phi = (u) => (u >= c ? 0 : u <= c - b ? th : th * smooth((c - u) / b));
@@ -255,7 +255,7 @@ export default {
       ctx.fillStyle = g;
       ctx.fill();
 
-      // 木紋
+      // Wood grain
       for (const gr of p.grain[side]) {
         ctx.beginPath();
         for (let i = gr.from; i <= gr.to; i += 2) {
@@ -270,14 +270,14 @@ export default {
         ctx.stroke();
       }
 
-      // 外緣倒角
+      // Bevel on the outer edge
       ctx.beginPath();
       for (let i = 0; i <= SEG; i++) ctx.lineTo(P[i][0] + N[i][0] * W[i], P[i][1] + N[i][1] * W[i]);
       ctx.strokeStyle = 'rgba(118,82,44,0.42)';
       ctx.lineWidth = 1.2 / sc;
       ctx.stroke();
 
-      // 筷頭切面
+      // Cut face at the top end
       ctx.beginPath();
       ctx.moveTo(P[0][0], P[0][1]);
       ctx.lineTo(P[0][0] + N[0][0] * W[0], P[0][1] + N[0][1] * W[0]);
@@ -285,7 +285,7 @@ export default {
       ctx.lineWidth = 1.6 / sc;
       ctx.stroke();
 
-      // 剛裂開的內側，木色比較淺
+      // Freshly split inner side, with lighter wood
       if (c > 0) {
         const fi = Math.min(SEG, c * SEG);
         const i0 = Math.floor(fi);
@@ -302,7 +302,7 @@ export default {
       ctx.restore();
     };
 
-    // 已分開的一雙（裂開瞬間、並排、收納）
+    // A pair already split (at the snap, side by side, or put away)
     const drawRigid = (p) => {
       const L1 = rigidPose(p, -1);
       const R1 = rigidPose(p, 1);
@@ -314,7 +314,7 @@ export default {
       drawBody(p, 1, R1.pose, R1.lift, 1);
     };
 
-    // 還黏著、正在裂開的一雙
+    // A pair still joined and splitting
     const drawJoined = (p) => {
       const s = p.s;
       const th = TH * smooth(s / 0.2);
@@ -331,7 +331,7 @@ export default {
 
       ctx.save();
       const sc = applyPose(pose, 0);
-      // 中間的淺溝
+      // Shallow groove down the middle
       if (s < 1) {
         ctx.beginPath();
         ctx.moveTo(0, s);
@@ -346,7 +346,7 @@ export default {
         ctx.lineWidth = 0.8 / sc;
         ctx.stroke();
       }
-      // 筷頭的小缺口，告訴人從這裡掰
+      // Small notch at the top end that shows where to pull apart
       if (s < 0.012) {
         ctx.beginPath();
         ctx.moveTo(-0.008, 0);
@@ -356,7 +356,7 @@ export default {
         ctx.fillStyle = 'rgba(70,46,24,0.75)';
         ctx.fill();
       }
-      // 裂口處被拉長的木纖維
+      // Stretched wood fibers at the crack
       if (s > 0.01 && s < 1) {
         const { P } = geo[1];
         ctx.strokeStyle = 'rgba(238,218,182,0.7)';
@@ -379,7 +379,7 @@ export default {
       ctx.restore();
     };
 
-    // 收納位置的淡淡輪廓
+    // Faint outlines of the storage spots
     const drawSlot = (i) => {
       build(-1, 1, 0, 0);
       build(1, 1, 0, 0);
@@ -403,7 +403,7 @@ export default {
       for (const p of pairs) if (p.phase === 'enter' || p.phase === 'split') drawJoined(p);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const crack = (p) => {
       const n = (p.s - p.lastCrack) / p.step;
@@ -445,7 +445,7 @@ export default {
         last = p;
         const a = active;
         if (!a || a.phase !== 'split') return;
-        // 只算往外拉的量（手指在左邊就往左、在右邊就往右），往下拉也算一點
+        // Count only the outward pull (leftward when the finger is on the left, rightward when on the right); pulling down counts a little too
         const side = Math.abs(p.x - cx) > 3 ? Math.sign(p.x - cx) : Math.sign(dx);
         const pull = Math.max(0, dx * side) + 0.25 * Math.abs(dy);
         if (pull > 0) a.target = Math.min(1, a.target + pull / span());
@@ -455,7 +455,7 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       let anim = shake > 0;
@@ -472,7 +472,7 @@ export default {
         } else if (p.phase === 'split') {
           if (p.s < p.target) {
             anim = true;
-            // 跟著手指走，但尾巴不要拖太久
+            // Follow the finger, but don't let the tail lag too long
             p.s += Math.max((p.target - p.s) * (1 - Math.exp(-dt * 16)), Math.min(p.target - p.s, dt * 1.2));
             if (p.s - p.lastCrack >= p.step) crack(p);
             if (p.s >= 1) snap(p);

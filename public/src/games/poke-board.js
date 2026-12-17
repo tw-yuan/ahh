@@ -1,7 +1,7 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 戳戳樂：直立的紙板上一格格蒙著薄紙的小洞。戳一下紙破成星形翻進去，
-// 裡面的小獎品跳出來，落進旁邊的玻璃罐。全部戳完就完成。
+// Poke board: an upright cardboard board with rows of small holes covered in thin paper. Poke one and the paper tears into a star and folds inward,
+// and a small prize pops out and drops into the glass jar beside it. Done once every hole is poked.
 
 const TOP = 76;
 const BOTTOM = 24;
@@ -15,7 +15,7 @@ const css = (c, k = 0, a = 1) => {
   return `rgba(${t.map((x) => Math.round(x)).join(',')},${a})`;
 };
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -61,7 +61,7 @@ function noise(a, t, type, freq, q, peak, attack, decay) {
   s.start(t, Math.random() * 0.8);
   s.stop(t + attack + decay + 0.03);
 }
-// 「噗」：極快起音的帶通雜訊 + 120Hz 悶響 + 一串紙纖維斷裂的小喀
+// "Pop": band-pass noise with a very fast attack, a muffled 120 Hz thump, and a run of small clicks from paper fibers snapping
 function pokeSound() {
   const a = AC();
   if (!a || !voice(160)) return;
@@ -95,7 +95,7 @@ function emergeSound(rare) {
   sine(a, t + 0.02, 520, 900, 0.12, 0.004, 0.07);
   if (rare) [0, 0.07, 0.14, 0.21].forEach((d, i) => sine(a, t + 0.05 + d, 1568 * 2 ** (i * 4 / 12), 1568 * 2 ** (i * 4 / 12), 0.08, 0.003, 0.35));
 }
-// 落進玻璃罐：玻璃的長尾模態；撞到其他獎品：塑膠喀
+// Landing in the glass jar: long-tailed glass modes; hitting other prizes: a plastic click
 function glassSound(v) {
   const a = AC();
   if (!a || !voice(220)) return;
@@ -132,7 +132,7 @@ function makeGrain(alpha) {
 
 export default {
   id: 'poke-board',
-  label: '戳戳樂',
+  label: 'Poke board',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="14" width="38" height="30" rx="5"/><circle cx="15" cy="23.5" r="4.5"/><circle cx="33" cy="23.5" r="4.5" opacity=".45"/><circle cx="15" cy="35" r="4.5" opacity=".45"/><path d="M33 30l1.6 3.2 3.4-.6-1.8 2.9 2.3 2.6-3.4.3L33 41.5l-1.1-3.1-3.4-.3 2.3-2.6-1.8-2.9 3.4.6z"/><circle cx="38" cy="7" r="3.2"/><path d="M33.5 27c.5-7 1.6-12 2.4-15" opacity=".45" stroke-dasharray="1 3.5"/></svg>`,
 
   mount(stage, api) {
@@ -146,7 +146,7 @@ export default {
       return { x: 16, y: TOP + 6, w: v.w - 32, h: v.h - TOP - 6 - b };
     };
 
-    // 行列在第一次的畫面決定
+    // Rows and columns are set from the first layout
     const A0 = area();
     const vert0 = A0.h / A0.w > 1.05;
     const cols = vert0 ? 5 : 6;
@@ -179,9 +179,9 @@ export default {
       };
     });
 
-    let c = 60; // 一格的大小
-    let R = 20; // 洞的半徑
-    let rp = 14; // 獎品半徑
+    let c = 60; // Cell size
+    let R = 20; // Hole radius
+    let rp = 14; // Prize radius
     let board = { x: 0, y: 0, w: 0, h: 0, b: 0, bt: 0 };
     let jar = { x: 0, y: 0, w: 0, h: 0, t: 0 };
     let boardImg = null;
@@ -201,7 +201,7 @@ export default {
     let finishWait = 0;
     let time = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const a = area();
@@ -243,7 +243,7 @@ export default {
         h.sprite = null;
         h.tornSprite = null;
       }
-      // 罐子裡的獎品跟著罐子移動
+      // Prizes in the jar move with the jar
       if (old.w) {
         for (const p of prizes) {
           if (!p.inJar) continue;
@@ -268,7 +268,7 @@ export default {
       return { cv, g };
     };
 
-    // 紙板：紅色外框、米黃內板、印刷的金色圖樣
+    // Board: red outer frame, cream inner panel, printed gold pattern
     const renderBoard = () => {
       const { w, h, b, bt } = board;
       const m = 30;
@@ -290,7 +290,7 @@ export default {
       g.roundRect(0, 0, w, h, c * 0.12);
       g.fillStyle = fr;
       g.fill();
-      // 外框上的金色小圓點
+      // Small gold dots on the outer frame
       g.fillStyle = 'rgba(226,186,98,0.85)';
       const step = c * 0.32;
       for (let x = step; x < w - step * 0.5; x += step) {
@@ -305,7 +305,7 @@ export default {
         g.arc(w - b * 0.38, y, c * 0.035, 0, Math.PI * 2);
         g.fill();
       }
-      // 頂部的放射扇形
+      // Radiating fan at the top
       g.save();
       g.beginPath();
       g.rect(b, b * 0.7, w - b * 2, bt - b * 0.7 - c * 0.06);
@@ -323,7 +323,7 @@ export default {
         g.fill();
       }
       g.restore();
-      // 米黃色內板
+      // Cream inner panel
       g.beginPath();
       g.roundRect(b, bt, w - b * 2, h - b - bt, c * 0.06);
       const pn = g.createLinearGradient(0, bt, 0, h - b);
@@ -339,12 +339,12 @@ export default {
       g.strokeStyle = 'rgba(190,80,60,0.35)';
       g.lineWidth = 1;
       g.stroke();
-      // 紙板的纖維顆粒
+      // Fiber grain of the cardboard
       g.beginPath();
       g.roundRect(0, 0, w, h, c * 0.12);
       g.fillStyle = g.createPattern(grainBoard, 'repeat');
       g.fill();
-      // 每個洞外圍的印刷圈
+      // Printed ring around each hole
       for (const hl of holes) {
         const x = hl.x - board.x;
         const y = hl.y - board.y;
@@ -364,7 +364,7 @@ export default {
       boardImg = { cv, m };
     };
 
-    // 洞裡：暗暗的空腔
+    // Inside a hole: a dark cavity
     const drawCavity = (g, x, y) => {
       const gr = g.createRadialGradient(x, y + R * 0.25, R * 0.1, x, y, R);
       gr.addColorStop(0, '#2a1d16');
@@ -439,7 +439,7 @@ export default {
       g.restore();
     };
 
-    // 完整的薄紙：半透明、有花紋、帶一點光澤和皺痕
+    // Intact thin paper: translucent, patterned, with a slight sheen and creases
     const paperSprite = (h) => {
       const S = R * 2 + 6;
       const { cv, g } = off(S, S);
@@ -449,7 +449,7 @@ export default {
       g.clip();
       g.fillStyle = css(h.paper, -0.02);
       g.fillRect(-S, -S, S * 2, S * 2);
-      // 薄紙半透明：後面的空洞讓中間微微偏暗，黏在紙板上的邊緣比較亮
+      // The paper is translucent: the empty hole behind it darkens the middle slightly, and the edges glued to the board look brighter
       const gr = g.createRadialGradient(R * 0.08, R * 0.12, 0, 0, 0, R);
       gr.addColorStop(0, 'rgba(70,40,25,0.2)');
       gr.addColorStop(0.72, 'rgba(70,40,25,0.06)');
@@ -460,7 +460,7 @@ export default {
       drawPattern(g, h);
       g.fillStyle = g.createPattern(grainPaper, 'repeat');
       g.fillRect(-S, -S, S * 2, S * 2);
-      // 繃緊時拉出來的細皺痕
+      // Fine creases from the paper being pulled tight
       g.strokeStyle = 'rgba(255,255,255,0.22)';
       g.lineWidth = 0.8;
       for (let k = 0; k < 3; k++) {
@@ -484,7 +484,7 @@ export default {
       return cv;
     };
 
-    // 紙瓣：從洞緣折進去；fold 0 → 平的，1 → 幾乎垂直塞進洞裡
+    // Paper flaps fold in from the hole's rim; fold 0 → flat, 1 → nearly vertical, tucked into the hole
     const drawFlaps = (g, h, x, y, fold) => {
       const n = h.angs.length;
       const tip = [x + h.tip[0] * R, y + h.tip[1] * R];
@@ -508,7 +508,7 @@ export default {
           const d = (p[0] - A[0]) * nx + (p[1] - A[1]) * ny;
           return [p[0] - nx * d * (1 - cs), p[1] - ny * d * (1 - cs)];
         };
-        // 撕裂邊是鋸齒狀
+        // The torn edges are jagged
         const j0 = h.jag[k];
         const j1 = h.jag[(k + 1) % n];
         const mid0 = [lerp(A[0], tip[0], 0.5) + j0[0] * R, lerp(A[1], tip[1], 0.5) + j0[1] * R];
@@ -539,7 +539,7 @@ export default {
       return cv;
     };
 
-    // 玻璃罐：後半（內壁）和前半（反光、罐口）分開畫，獎品夾在中間
+    // Glass jar: the back half (inner wall) and the front half (reflections, rim) are drawn separately, with the prizes in between
     const renderJar = () => {
       const { w, h, t } = jar;
       const m = 24;
@@ -549,7 +549,7 @@ export default {
       const back = off(w + m * 2, h + m * 2);
       let g = back.g;
       g.translate(m, m);
-      // 桌上的影子
+      // Shadow on the table
       g.beginPath();
       g.ellipse(w / 2, h + 2, w * 0.48, Math.max(4, h * 0.035), 0, 0, Math.PI * 2);
       g.fillStyle = 'rgba(0,0,0,0.35)';
@@ -566,13 +566,13 @@ export default {
       const front = off(w + m * 2, h + m * 2);
       g = front.g;
       g.translate(m, m);
-      // 外壁輪廓
+      // Outer wall outline
       g.beginPath();
       g.roundRect(t / 2, lip, w - t, h - lip - t / 2, [r * 0.6, r * 0.6, r, r]);
       g.strokeStyle = 'rgba(235,245,240,0.35)';
       g.lineWidth = 1.5;
       g.stroke();
-      // 罐底厚玻璃
+      // Thick glass at the jar bottom
       const bg = g.createLinearGradient(0, h - t * 2.6, 0, h);
       bg.addColorStop(0, 'rgba(220,235,230,0)');
       bg.addColorStop(1, 'rgba(220,235,230,0.22)');
@@ -580,7 +580,7 @@ export default {
       g.beginPath();
       g.roundRect(t / 2, h - t * 2.6, w - t, t * 2.6, [0, 0, r, r]);
       g.fill();
-      // 直條反光
+      // Vertical reflection streaks
       const hl = g.createLinearGradient(0, 0, w, 0);
       hl.addColorStop(0, 'rgba(255,255,255,0)');
       hl.addColorStop(0.08, 'rgba(255,255,255,0.22)');
@@ -594,7 +594,7 @@ export default {
       g.beginPath();
       g.roundRect(t, lip + h * 0.06, w - t * 2, h - lip - h * 0.14, r * 0.5);
       g.fill();
-      // 罐口的厚唇
+      // Thick lip of the jar mouth
       g.beginPath();
       g.roundRect(neck * 0.2, 0, w - neck * 0.4, lip * 1.4, lip * 0.7);
       const lg = g.createLinearGradient(0, 0, 0, lip * 1.4);
@@ -608,7 +608,7 @@ export default {
       jarFront = { cv: front.cv, m };
     };
 
-    /* ---------- 獎品造型 ---------- */
+    /* ---------- Prize shapes ---------- */
 
     const prizeSprite = (p) => {
       const key = p.kind + p.toy.join() + p.toy2.join();
@@ -827,7 +827,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const launch = (h) => {
       const mouth = jar.w * 0.36;
@@ -869,7 +869,7 @@ export default {
       shake = 1;
       pokeSound();
       api.haptic(12);
-      // 碎紙屑
+      // Paper scraps
       if (!reducedMotion) {
         for (let i = 0; i < 4; i++) {
           const a = rand(0, Math.PI * 2);
@@ -891,14 +891,14 @@ export default {
       const h = holeAt(p);
       if (h && !h.torn) return poke(h);
       if (h) {
-        // 戳空洞：手指撲空，悶悶的一聲
+        // Poking an empty hole: the finger hits nothing, with a muffled thud
         hollowSound();
         api.haptic(5);
         shake = 0.5;
         dirty = true;
         return;
       }
-      // 撥一撥罐子裡的東西
+      // Stir the things in the jar
       let kicked = false;
       for (const q of prizes) {
         if (!q.inJar) continue;
@@ -933,7 +933,7 @@ export default {
       },
     });
 
-    /* ---------- 物理（罐子裡的獎品） ---------- */
+    /* ---------- Physics (prizes in the jar) ---------- */
 
     const physics = (dt) => {
       const L = jar.x + jar.t;
@@ -981,7 +981,7 @@ export default {
           p.vx *= 0.86;
           p.av = p.vx / p.r;
         }
-        // 圓角罐底
+        // Rounded jar bottom
         for (const cx of [L + cr, Rr - cr]) {
           const cy = B - cr;
           if (p.y > cy && (cx < jar.x + jar.w / 2 ? p.x < cx : p.x > cx)) {
@@ -1003,7 +1003,7 @@ export default {
           }
         }
       }
-      // 獎品之間互相推開
+      // Prizes push each other apart
       for (let i = 0; i < prizes.length; i++) {
         const a = prizes[i];
         if (!a.inJar) continue;
@@ -1051,7 +1051,7 @@ export default {
       return moving;
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const draw = () => {
       v.clear();
@@ -1069,7 +1069,7 @@ export default {
           h.tornSprite ??= tornSprite(h);
           ctx.drawImage(h.tornSprite, h.x - S / 2, h.y - S / 2, S, S);
         } else {
-          // 紙先往內凹，再裂開翻進去
+          // The paper dents inward first, then tears and folds in
           const k = h.t;
           drawCavity(ctx, h.x, h.y);
           if (k < 0.18) {
@@ -1094,7 +1094,7 @@ export default {
       const drawPrize = (p) => {
         const img = prizeSprite(p);
         const s = rp * 2.8;
-        // 剛冒出洞口時從小變大，飛行中靠近一點
+        // Grow from small to full size when first popping out of the hole, and come a little closer while in flight
         const emerge = ease.outBack(clamp(p.age / 0.14, 0, 1));
         const near = p.inJar ? 1 : 1 + 0.16 * Math.sin(Math.PI * clamp(p.age / p.flight, 0, 1));
         const sc = lerp(0.35, 1, emerge) * near;
@@ -1169,7 +1169,7 @@ export default {
         shake = Math.max(0, shake - dt / 0.18);
         anim = true;
       }
-      // 兩個子步驟讓碰撞比較穩
+      // Two substeps make the collisions more stable
       const h2 = dt / 2;
       if (physics(h2) | physics(h2)) anim = true;
       if (finishing && !sent) {

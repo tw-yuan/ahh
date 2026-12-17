@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, shuffle, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 扭蛋機：手指繞著把手畫圈（或直接點把手）轉動，轉滿一圈掉出一顆扭蛋；
-// 點扭蛋轉開，跳出一個隨機生成的小擺飾，飛到架子上。開完三顆就完成。
-// 球裡的扭蛋用「球半徑 = 1」的正規化座標做簡單剛體碰撞，轉向時直接縮放。
+// Capsule toy machine: circle a finger around the crank (or just tap the crank) to turn it; each full turn drops a capsule.
+// Tap a capsule to twist it open; a randomly generated figurine pops out and flies onto the shelf. Opening three finishes the game.
+// Capsules in the globe use simple rigid-body collisions in coordinates normalized to a globe radius of 1, so rotation only rescales them.
 
 const TOP = 76;
 const BOTTOM = 22;
 const TAU = Math.PI * 2;
-const CR = 0.2; // 扭蛋半徑（球半徑的比例）
-const NOTCH = TAU / 12; // 棘輪一格
+const CR = 0.2; // capsule radius (as a fraction of the globe radius)
+const NOTCH = TAU / 12; // one ratchet notch
 const GOAL = 3;
 
 const CAP = [
@@ -26,7 +26,7 @@ const BODY = [184, 86, 70];
 const rgb = (c, a = 1, k = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 const live = [];
@@ -79,7 +79,7 @@ const osc = (a, t, type, f0, f1, peak, attack, decay) => {
 };
 
 const snd = {
-  // 棘輪喀：極短雜訊脈衝打進 1.5kHz 共振
+  // Ratchet click: a very short noise burst into a 1.5 kHz resonance
   ratchet(back = false) {
     const a = ac();
     if (!a || !voice(a, 0.05)) return;
@@ -89,7 +89,7 @@ const snd = {
     noiseHit(a, t, 'highpass', 4200, 0.7, 0.16, 0.004);
     osc(a, t, 'sine', 260, 200, 0.05, 0.001, 0.025);
   },
-  // 扭蛋掉進機構：金屬喀鏘 + 悶響
+  // Capsule drops into the mechanism: a metallic clank + a dull thud
   clunk() {
     const a = ac();
     if (!a || !voice(a, 0.2)) return;
@@ -98,7 +98,7 @@ const snd = {
     osc(a, t, 'sine', 150, 70, 0.35, 0.002, 0.12);
     noiseHit(a, t + 0.05, 'bandpass', 1500, 10, 0.25, 0.04);
   },
-  // 落到桌上：低通咚 + 空心塑膠共鳴
+  // Lands on the table: a low-passed thump + hollow plastic resonance
   bump(k = 1) {
     const a = ac();
     if (!a || !voice(a, 0.15)) return;
@@ -107,7 +107,7 @@ const snd = {
     noiseHit(a, t, 'lowpass', 520, 0.8, 0.45 * k, 0.05);
     noiseHit(a, t, 'bandpass', 1350 * rand(0.95, 1.05), 7, 0.16 * k, 0.04);
   },
-  // 球裡的扭蛋互撞
+  // Capsules knocking into each other in the globe
   clack(k = 1) {
     const a = ac();
     if (!a || !voice(a, 0.04, 10)) return;
@@ -115,7 +115,7 @@ const snd = {
     noiseHit(a, t, 'bandpass', rand(2300, 3300), 5, 0.22 * k, 0.018);
     osc(a, t, 'triangle', rand(1600, 2100), 1500, 0.05 * k, 0.001, 0.02);
   },
-  // 轉開：塑膠摩擦掃頻（一頓一頓）+ 啵
+  // Twisting open: a plastic friction sweep (in jerky steps) + a pop
   twist(dur) {
     const a = ac();
     if (!a || !voice(a, dur + 0.1)) return;
@@ -129,7 +129,7 @@ const snd = {
     f.frequency.exponentialRampToValueAtTime(2700, t + dur);
     const g = a.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    // 黏滑摩擦：音量一頓一頓
+    // Stick-slip friction: the volume moves in jerky steps
     for (let k = 0, tt = 0; tt < dur; k++, tt += 0.028) g.gain.setValueAtTime(k % 2 ? 0.08 : 0.32, t + tt);
     g.gain.setValueAtTime(0.2, t + dur);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.03);
@@ -162,7 +162,7 @@ const snd = {
   },
 };
 
-/* ---------- 小擺飾（程式隨機生成） ---------- */
+/* ---------- Figurines (randomly generated in code) ---------- */
 
 const PASTEL = [
   [244, 226, 200], [240, 196, 170], [186, 214, 176], [176, 204, 226],
@@ -185,7 +185,7 @@ function makeFigure(type, r) {
   };
 }
 
-// 在 g 上畫一個擺飾：原點是底座中心，u 是單位長
+// Draw a figurine on g: the origin is the center of the base, u is the unit length
 function paintFigure(g, f, u) {
   const r = seeded(f.seed);
   const eye = (x, y, s = 1) => {
@@ -228,7 +228,7 @@ function paintFigure(g, f, u) {
     return gr;
   };
 
-  // 底座
+  // Base
   g.beginPath();
   g.ellipse(0, -0.1 * u, 1.02 * u, 0.26 * u, 0, 0, TAU);
   g.fillStyle = '#2e2924';
@@ -248,7 +248,7 @@ function paintFigure(g, f, u) {
   const c = f.body;
 
   if (f.type === 'critter') {
-    // 耳朵（在身體後面）
+    // Ears (behind the body)
     if (f.ears !== 'none') {
       for (const s of [-1, 1]) {
         g.beginPath();
@@ -278,7 +278,7 @@ function paintFigure(g, f, u) {
         }
       }
     }
-    // 麻糬身體
+    // Mochi body
     g.beginPath();
     g.moveTo(-0.95 * u, -0.05 * u);
     g.bezierCurveTo(-1.05 * u, -1.5 * u, -0.55 * u, -2.0 * u, 0, -2.0 * u);
@@ -341,7 +341,7 @@ function paintFigure(g, f, u) {
     blush(-0.3 * u, -0.45 * u);
     blush(0.3 * u, -0.45 * u);
   } else if (f.type === 'plant') {
-    // 陶盆
+    // Clay pot
     const pot = [196, 116, 82];
     if (f.plant === 'cactus') {
       const gc = [120, 170, 110];
@@ -475,7 +475,7 @@ function paintFigure(g, f, u) {
     eye(-0.45 * u, -1.12 * u);
     blush(-0.5 * u, -0.86 * u);
   } else {
-    // 小房子
+    // Little house
     const wall = f.body;
     g.beginPath();
     g.rect(-0.7 * u, -1.15 * u, 1.4 * u, 1.15 * u);
@@ -511,14 +511,14 @@ function paintFigure(g, f, u) {
 
 export default {
   id: 'gacha',
-  label: '扭蛋機',
+  label: 'Capsule toy machine',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="16" r="12"/><path d="M13 27h22v15H13z"/><circle cx="24" cy="33" r="3.5" opacity=".6"/><circle cx="19.5" cy="18" r="3.4" opacity=".5"/><circle cx="28" cy="14" r="3.4" opacity=".5"/><path d="M26 38.5h5" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    // 球裡的扭蛋
+    // Capsules in the globe
     const caps = Array.from({ length: 13 }, (_, i) => ({
       x: rand(-0.6, 0.6),
       y: rand(-0.1, 0.7) - (i % 3) * 0.15,
@@ -533,10 +533,10 @@ export default {
     let L = null;
     let bg = null;
     let fg = null;
-    let crank = 0; // 把手角度
+    let crank = 0; // crank angle
     let turnAcc = 0;
     let notchAcc = 0;
-    let auto = 0; // 點一下自動轉的剩餘角度
+    let auto = 0; // angle left to turn automatically after a tap
     let held = null;
     let flap = 0;
     let shakeT = 0;
@@ -549,12 +549,12 @@ export default {
     let lastClack = 0;
     let awake = 2;
     const later = [];
-    const floor = []; // 桌上的扭蛋
-    const figs = []; // 開出來的擺飾
-    const bits = []; // 飛走的蛋殼
+    const floor = []; // capsules on the table
+    const figs = []; // figurines that have been opened
+    const bits = []; // capsule shells flying away
     const sinking = [];
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const bottom = BOTTOM + safeInsets().bottom;
@@ -640,11 +640,11 @@ export default {
       return [c, g];
     };
 
-    // 機身、球的後半、架子
+    // Body, back half of the globe, shelf
     const renderBg = () => {
       const [c, g] = off();
       const { gr, mx, gy, body: b, baseY, chute: ch, shelf } = L;
-      // 桌上的影子
+      // Shadow on the table
       const sh = g.createRadialGradient(mx, baseY, 0, mx, baseY, b.w * 0.75);
       sh.addColorStop(0, 'rgba(0,0,0,0.5)');
       sh.addColorStop(1, 'rgba(0,0,0,0)');
@@ -652,12 +652,12 @@ export default {
       g.beginPath();
       g.ellipse(mx, baseY, b.w * 0.75, gr * 0.18, 0, 0, TAU);
       g.fill();
-      // 底座
+      // Base
       g.beginPath();
       g.roundRect(b.x - gr * 0.06, baseY - gr * 0.16, b.w + gr * 0.12, gr * 0.16, gr * 0.05);
       g.fillStyle = '#2f2a26';
       g.fill();
-      // 機身
+      // Body
       g.beginPath();
       g.roundRect(b.x, b.y, b.w, b.h, gr * 0.16);
       const bodyG = g.createLinearGradient(b.x, 0, b.x + b.w, 0);
@@ -673,7 +673,7 @@ export default {
       top.addColorStop(1, 'rgba(0,0,0,0.18)');
       g.fillStyle = top;
       g.fill();
-      // 前面板
+      // Front panel
       g.beginPath();
       g.roundRect(b.x + gr * 0.16, b.y + gr * 0.14, b.w - gr * 0.32, b.h - gr * 0.3, gr * 0.1);
       g.fillStyle = 'rgba(255,236,214,0.07)';
@@ -681,12 +681,12 @@ export default {
       g.strokeStyle = 'rgba(255,236,214,0.16)';
       g.lineWidth = 1.2;
       g.stroke();
-      // 把手凹座
+      // Crank recess
       g.beginPath();
       g.arc(L.knob.x, L.knob.y, L.knob.r * 1.16, 0, TAU);
       g.fillStyle = 'rgba(0,0,0,0.28)';
       g.fill();
-      // 投幣口（小金屬片，沒有字）
+      // Coin slot (a small metal plate with no text)
       g.beginPath();
       g.roundRect(L.knob.x + L.knob.r * 1.45, L.knob.y - L.knob.r * 0.5, L.knob.r * 0.34, L.knob.r, L.knob.r * 0.1);
       g.fillStyle = '#9a9086';
@@ -695,7 +695,7 @@ export default {
       g.roundRect(L.knob.x + L.knob.r * 1.57, L.knob.y - L.knob.r * 0.36, L.knob.r * 0.1, L.knob.r * 0.72, 2);
       g.fillStyle = '#2a2420';
       g.fill();
-      // 出口
+      // Outlet
       g.beginPath();
       g.roundRect(ch.x - ch.w / 2 - 3, ch.y - ch.h / 2 - 3, ch.w + 6, ch.h + 6, ch.h * 0.4);
       g.fillStyle = '#8e8479';
@@ -707,7 +707,7 @@ export default {
       hole.addColorStop(1, '#2a2522');
       g.fillStyle = hole;
       g.fill();
-      // 球的後半：淡淡的底色
+      // Back half of the globe: a faint base color
       g.beginPath();
       g.arc(mx, gy, gr, 0, TAU);
       const back = g.createRadialGradient(mx, gy - gr * 0.3, gr * 0.2, mx, gy, gr);
@@ -715,14 +715,14 @@ export default {
       back.addColorStop(1, 'rgba(200,214,222,0.12)');
       g.fillStyle = back;
       g.fill();
-      // 架子
+      // Shelf
       const sy = shelf.y;
       const th = Math.max(8, L.fu * 0.28);
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.beginPath();
       g.roundRect(shelf.x0 + 4, sy + th, shelf.x1 - shelf.x0 - 8, th * 0.9, 3);
       g.fill();
-      // 板子的上表面（有一點深度，擺飾站在上面）
+      // Top surface of the board (with a little depth so the figurines stand on it)
       g.beginPath();
       g.moveTo(shelf.x0 + th * 0.6, sy - th * 0.9);
       g.lineTo(shelf.x1 - th * 0.6, sy - th * 0.9);
@@ -741,7 +741,7 @@ export default {
       wood.addColorStop(1, '#6d5139');
       g.fillStyle = wood;
       g.fill();
-      // 三個空位：淡淡的圓印
+      // Three empty spots: faint round marks
       for (const [x, y] of L.slots) {
         g.beginPath();
         g.ellipse(x, y, L.fu * 0.95, th * 0.3, 0, 0, TAU);
@@ -751,7 +751,7 @@ export default {
       bg = c;
     };
 
-    // 球的玻璃反光、頂蓋、頸圈
+    // Globe glass reflection, top cap and neck ring
     const renderFg = () => {
       const [c, g] = off();
       const { gr, mx, gy } = L;
@@ -781,7 +781,7 @@ export default {
       g.strokeStyle = 'rgba(255,255,255,0.12)';
       g.lineWidth = gr * 0.04;
       g.stroke();
-      // 頂蓋
+      // Top cap
       g.beginPath();
       g.ellipse(mx, gy - gr * 0.97, gr * 0.3, gr * 0.12, 0, Math.PI, TAU);
       g.lineTo(mx + gr * 0.3, gy - gr * 0.93);
@@ -793,7 +793,7 @@ export default {
       capG.addColorStop(1, rgb(BODY, 1, 0.65));
       g.fillStyle = capG;
       g.fill();
-      // 頸圈（把球底下藏起來）
+      // Neck ring (hides the bottom of the globe)
       const cw = gr * 1.56;
       const cy = gy + gr * 0.8;
       g.beginPath();
@@ -812,7 +812,7 @@ export default {
       fg = c;
     };
 
-    /* ---------- 提示 ---------- */
+    /* ---------- Hints ---------- */
 
     const showHint = () => {
       removeHint?.();
@@ -828,7 +828,7 @@ export default {
       removeHint = null;
     };
 
-    /* ---------- 動作 ---------- */
+    /* ---------- Actions ---------- */
 
     const jostle = (dir, k = 1) => {
       for (const c of caps) {
@@ -966,7 +966,7 @@ export default {
           held.moved += Math.abs(d);
           turnBy(d);
         } else {
-          // 在球上拖：攪動裡面的扭蛋
+          // Dragging on the globe stirs the capsules inside
           const dx = (p.x - held.x) / L.gr;
           const dy = (p.y - held.y) / L.gr;
           held.x = p.x;
@@ -985,13 +985,13 @@ export default {
       },
       up() {
         if (held?.kind === 'crank' && held.moved < 0.3 && performance.now() - held.t < 400) {
-          auto += Math.PI / 2; // 點一下轉四分之一圈
+          auto += Math.PI / 2; // a tap turns it a quarter turn
         }
         held = null;
       },
     });
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
     const physics = (dt) => {
       const g = 7;
@@ -1057,14 +1057,14 @@ export default {
       return energy;
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawCapsule = (x, y, r, a, col, opts = {}) => {
       const { twist = 0, gap = 0 } = opts;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(a);
-      // 透明的下半：看得到裡面的小東西
+      // Clear lower half: the small toy inside shows through
       ctx.beginPath();
       ctx.arc(0, gap, r, 0, Math.PI);
       ctx.closePath();
@@ -1079,7 +1079,7 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.4)';
       ctx.lineWidth = Math.max(1, r * 0.06);
       ctx.stroke();
-      // 上半有顏色
+      // Colored upper half
       ctx.save();
       ctx.translate(0, -gap);
       ctx.rotate(twist * 0.012);
@@ -1089,7 +1089,7 @@ export default {
       ctx.fillStyle = rgb(col);
       ctx.fill();
       ctx.clip();
-      // 轉動時表面的條紋往旁邊滑，看起來像在轉
+      // While twisting, stripes on the surface slide sideways so it looks like it is turning
       const off = (twist * r * 0.25) % (r * 1.2);
       ctx.fillStyle = rgb(col, 0.5, 1.22);
       for (let k = -2; k <= 2; k++) {
@@ -1098,13 +1098,13 @@ export default {
         ctx.fill();
       }
       ctx.restore();
-      // 接縫
+      // Seam
       ctx.beginPath();
       ctx.rect(-r, -r * 0.07 - gap, r * 2, r * 0.14);
       ctx.fillStyle = rgb(col, 0.9, 0.78);
       ctx.fill();
       ctx.restore();
-      // 球形光影（不跟著轉）
+      // Spherical shading (does not rotate with it)
       const sh = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r);
       sh.addColorStop(0, 'rgba(255,255,255,0.38)');
       sh.addColorStop(0.45, 'rgba(255,255,255,0.04)');
@@ -1156,7 +1156,7 @@ export default {
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.rotate(crank);
-      // 握把
+      // Grip
       const w = k.r * 1.9;
       const h = k.r * 0.44;
       ctx.beginPath();
@@ -1241,7 +1241,7 @@ export default {
       ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
       const { gr, mx, gy } = L;
       const r = gr * CR;
-      // 球裡
+      // Inside the globe
       ctx.save();
       ctx.beginPath();
       ctx.arc(mx, gy, gr - 1, 0, TAU);
@@ -1259,7 +1259,7 @@ export default {
       drawKnob();
       drawFlap();
       for (const f of figs) if (f.phase === 'shelf') drawFigure(f);
-      // 桌上的扭蛋與影子
+      // Capsules on the table and their shadows
       for (const c of floor) {
         const fy = L.spots[c.spot][1] + r;
         const h = clamp((fy - (c.y + r)) / (r * 4), 0, 1);
@@ -1281,7 +1281,7 @@ export default {
       for (const b of bits) drawHalf(b, r);
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       let anim = false;
@@ -1410,7 +1410,7 @@ export default {
             api.haptic(8);
             if (figs.filter((x) => x.phase === 'shelf').length >= GOAL && !finished) {
               finished = true;
-              // 三個一起跳一下收尾
+              // All three hop together to finish
               figs.forEach((x, i) => later.push({ t: 0.18 + i * 0.12, fn: () => { x.hop = 0.001; snd.sparkle(i + 2); } }));
               doneTimer = setTimeout(() => api.done(), 640);
             }

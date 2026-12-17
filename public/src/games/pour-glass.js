@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, ease, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 倒水入杯：抓住玻璃壺往外拉，拉越遠壺越斜，水面碰到壺嘴才會流出來。
-// 杯裡空氣柱越來越短，倒水聲的音高一路往上（c/4L），倒到刻度線自動停，換下一個杯子，共三杯。
-// 壺裡的水面永遠保持水平（依體積解出水面高度），所以壺越空要斜越多。
+// Pouring water: grab the glass jug and pull; the farther you pull, the more it tilts, and water only flows once the surface reaches the spout.
+// As the air column in the glass shortens, the pouring sound rises in pitch (c/4L); pouring stops at the fill line and the next glass slides in, three glasses in all.
+// The water surface in the jug always stays level (its height is solved from the volume), so an emptier jug has to tilt more.
 
 const TOP = 76;
 const BOTTOM = 28;
-const MAXT = 2.05; // 最大傾斜（弧度）
-const BASE_T = 0.32; // 拿起來時先微微傾斜
-const PER = 0.2; // 每杯用掉多少壺量
-const QMAX = 0.065; // 每秒最大流量（壺量）：全斜時一杯約三秒
+const MAXT = 2.05; // Maximum tilt (radians)
+const BASE_T = 0.32; // Slight tilt when first lifted
+const PER = 0.2; // Jug volume used per glass
+const QMAX = 0.065; // Maximum flow per second (in jug volumes): about three seconds per glass at full tilt
 const COUNT = 3;
 
 const LIQUIDS = {
@@ -18,21 +18,21 @@ const LIQUIDS = {
   soda: { body: [102, 48, 26, 0.86], deep: [56, 22, 10, 0.95], surf: [150, 86, 50, 0.9], stream: [124, 62, 32, 0.9], bub: [255, 226, 190], fizz: 1, foam: 1 },
 };
 
-// 杯型（單位 U）：h 外高、base 杯底厚（高腳杯是杯腳高）、line 刻度線位置、real 實際高度（公尺）、D 口徑
+// Glass shapes (in U): h outer height, base bottom thickness (stem height for stemware), line fill-line position, real actual height (meters), D rim diameter
 const GLASS = {
   highball: { h: 1.12, base: 0.1, top: 0.27, bot: 0.245, line: 0.8, real: 0.15, D: 0.07 },
   tumbler: { h: 0.74, base: 0.14, top: 0.36, bot: 0.33, line: 0.72, real: 0.085, D: 0.085 },
   wine: { h: 1.26, base: 0.54, bowl: 0.7, R: 0.3, foot: 0.27, line: 0.52, real: 0.1, D: 0.08 },
 };
 const inH = (g) => (g.R ? g.bowl : g.h - g.base);
-// 內部半寬（U），t = 0 杯底 → 1 杯口
+// Inner half-width (U), t = 0 at the bottom → 1 at the rim
 const radius = (g, t) => {
   if (!g.R) return lerp(g.bot, g.top, t);
   const k = Math.min(1, t / 0.6);
   return g.R * Math.max(0.1, Math.sin((Math.PI / 2) * k) ** 0.7) * (t > 0.6 ? 1 - (0.14 * (t - 0.6)) / 0.4 : 1);
 };
 
-// 玻璃壺內部（單位 U，壺嘴尖在原點，直立時往右下延伸）
+// Jug interior (in U, spout tip at the origin, extending down and to the right when upright)
 const JUG = (() => {
   const pts = [[0, 0], [0.19, 0.052]];
   const corner = (cx, cy, a0) => {
@@ -87,7 +87,7 @@ const getNoise = (ac) => {
 
 export default {
   id: 'pour-glass',
-  label: '倒水入杯',
+  label: 'Pouring water',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 22l14-14 5 5-3 11-9 3z" opacity=".55"/><path d="M14 22c-1 4-2 8-2 12" opacity=".7"/><path d="M6 28h14l-1.5 16h-11z"/><path d="M7.5 36h11" opacity=".55"/></svg>`,
 
   mount(stage, api) {
@@ -100,12 +100,12 @@ export default {
     let gx = 0;
     let baseY = 0;
     let bg = null;
-    let jugV = 0.8; // 壺裡還剩多少（壺容積的比例）
+    let jugV = 0.8; // Water left in the jug (fraction of its capacity)
     let removeHint = null;
     let doneTimer = 0;
     let finished = false;
     let time = 0;
-    let lipY = null; // 壺嘴倒水時的高度（跟著杯型平滑移動）
+    let lipY = null; // Spout height while pouring (moves smoothly to match the glass shape)
 
     const makeGlass = (kind, i) => {
       const g = GLASS[kind];
@@ -123,7 +123,7 @@ export default {
     };
     const glasses = kinds.map(makeGlass);
     let cur = 0;
-    // 杯子裡液體的高度（0–1，相對內部高度）
+    // Liquid level in the glass (0–1, relative to the inner height)
     const levelOf = (gl) => {
       const target = gl.f * gl.vLine;
       let lo = 0;
@@ -136,10 +136,10 @@ export default {
       return (lo + hi) / 2;
     };
 
-    // 壺的狀態
+    // Jug state
     const jug = { lift: 0, liftT: 0, tilt: 0, tiltT: 0, q: 0, sq: 0, held: null, lock: false };
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     let snd = null;
@@ -156,7 +156,7 @@ export default {
       const impG = ac.createGain();
       impG.gain.value = 0;
       src.connect(imp).connect(impG).connect(out);
-      // 空氣柱共振：閉管只有奇數倍頻
+      // Air column resonance: a closed tube has only odd harmonics
       const resG = ac.createGain();
       resG.gain.value = 0;
       resG.connect(out);
@@ -216,7 +216,7 @@ export default {
     };
     let bubbleAcc = 0;
     let fizzAcc = 0;
-    // 玻璃的「叮」：模態疊加（τd≈126）
+    // Glass "clink": a sum of modes (τd≈126)
     const clink = (f, gain = 0.2) => {
       const vo = shortVoice(1);
       if (!vo) return;
@@ -247,7 +247,7 @@ export default {
       s.start(vo.t, Math.random(), 0.55);
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const W = v.w;
@@ -280,7 +280,7 @@ export default {
       tb.addColorStop(1, '#241d18');
       g.fillStyle = tb;
       g.fillRect(0, tableY, W, H - tableY);
-      // 亞麻桌布般細細的橫紋
+      // Fine horizontal lines like a linen tablecloth
       for (let i = 0; i < 40; i++) {
         const y = tableY + (H - tableY) * (i / 40) ** 1.3;
         g.fillStyle = `rgba(0,0,0,${0.06 + (i % 3) * 0.03})`;
@@ -308,7 +308,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 位置 ---------- */
+    /* ---------- Positions ---------- */
 
     const slots = () => [
       { x: gx - 1.02 * U, y: baseY - 0.24 * U, s: 0.64 },
@@ -343,7 +343,7 @@ export default {
       const s = Math.sin(pose.ang);
       return JUG.map(([x, y]) => [pose.lip[0] + (x * c - y * s) * U, pose.lip[1] + (x * s + y * c) * U]);
     };
-    // 解出水面高度：讓水面以下的面積等於壺裡的水量
+    // Solve for the surface height so the area below it equals the water in the jug
     const solveSurface = (W, V) => {
       let lo = Infinity;
       let hi = -Infinity;
@@ -364,7 +364,7 @@ export default {
       removeHint = api.hint({ x: r[0] + 0.35 * U, y: r[1] + 0.45 * U, toX: r[0] - 0.25 * U, toY: r[1] - 0.45 * U });
     }
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const onGlass = (p) => {
       const gl = glasses[cur];
@@ -380,7 +380,7 @@ export default {
         removeHint = null;
         if (ac.state === 'suspended') ac.resume().catch(() => {});
         buildSound();
-        // 敲杯子：水越多音越低，杯裡的水晃一下
+        // Tapping a glass: more water means a lower pitch, and the water sloshes
         if (!jug.held && onGlass(p)) {
           const gl = glasses[cur];
           clink(lerp(1900, 1150, levelOf(gl)) * (gl.kind === 'wine' ? 1.25 : gl.kind === 'tumbler' ? 0.85 : 1), 0.18);
@@ -395,7 +395,7 @@ export default {
       },
       move(p, held) {
         if (!held || jug.held?.id !== p.id) return;
-        // 拉越遠，壺越斜
+        // The farther the pull, the more the jug tilts
         const d = Math.hypot(p.x - jug.held.x, p.y - jug.held.y);
         jug.pull = clamp(d / (1.25 * U), 0, 1);
       },
@@ -408,10 +408,10 @@ export default {
     });
     jug.pull = 0;
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     let wasDown = true;
-    // AudioParam 收到非有限數值會丟例外、把整個迴圈停掉，所以一律先檢查
+    // AudioParam throws on non-finite values, which would stop the whole loop, so always check first
     const setP = (param, val, now, tc) => {
       if (Number.isFinite(val)) param.setTargetAtTime(val, now, tc);
     };
@@ -420,7 +420,7 @@ export default {
       const gl = glasses[cur];
       lipY = lipY == null ? lipTarget() : lerp(lipY, lipTarget(), 1 - Math.exp(-dt / 0.15));
       if (!snd && jug.lift > 0) buildSound();
-      // 抬起／放下
+      // Lift / set down
       const prevLift = jug.lift;
       jug.lift = clamp(jug.lift + (jug.liftT ? 1 : -1) * dt / 0.32, 0, 1);
       if (prevLift > 0 && jug.lift === 0 && !wasDown) {
@@ -433,7 +433,7 @@ export default {
       jug.tiltT = jug.lift > 0.5 ? (canPour ? lerp(BASE_T, MAXT, jug.pull) : BASE_T * 0.6) * clamp((jug.lift - 0.5) * 2, 0, 1) : 0;
       jug.tilt = lerp(jug.tilt, jug.tiltT, 1 - Math.exp(-dt / 0.09));
 
-      // 壺裡的水面與流量
+      // Water surface in the jug and flow rate
       const pose = jugPose();
       const W = jugWorld(pose);
       const Vpx = jugV * JUG_AREA * U * U;
@@ -448,7 +448,7 @@ export default {
       jug.sq = Math.max(0, lerp(jug.sq, q, 1 - Math.exp(-dt / 0.05)));
       const qf = clamp(jug.sq / QMAX, 0, 1) || 0;
 
-      // 杯裡：晃動、泡泡、泡沫
+      // In the glass: sloshing, bubbles, foam
       for (const g of glasses) {
         const w0 = Math.PI * 2 * 2.6;
         g.sv += (-w0 * w0 * g.slosh - 2 * 0.1 * w0 * g.sv) * dt;
@@ -482,7 +482,7 @@ export default {
       }
       gl.bubbles = gl.bubbles.filter((b) => b.y > sY + 1);
 
-      // 聲音
+      // Sound
       if (snd) {
         const now = ac.currentTime;
         const realH = gl.g.real;
@@ -494,7 +494,7 @@ export default {
         setP(snd.impG.gain, 0.32 * amp, now, 0.04);
         setP(snd.imp.frequency, lvl < 0.03 ? 3200 : lerp(1700, 1100, lvl), now, 0.05);
         setP(snd.lowG.gain, 0.5 * qf, now, 0.05);
-        // 氣泡（F）：f0 ≈ 3/r
+        // Bubbles (F): f0 ≈ 3/r
         bubbleAcc += dt * (qf > 0.02 ? 6 + 24 * qf : 0);
         while (bubbleAcc >= 1) {
           bubbleAcc--;
@@ -505,7 +505,7 @@ export default {
             tone(vo, f, f * rand(1.15, 1.35), rand(0.04, 0.1), 0.01, 0.08);
           }
         }
-        // 汽水的細碎氣泡聲
+        // Fine fizz of soda bubbles
         if (liq.fizz && gl.f > 0.02) {
           fizzAcc += dt * gl.fizz * 70;
           while (fizzAcc >= 1) {
@@ -516,7 +516,7 @@ export default {
         }
       }
 
-      // 倒滿：停、換杯
+      // Full: stop and switch glasses
       if (gl.state === 'pour' && gl.f >= 1 && !jug.lock) {
         jug.lock = true;
         gl.glow = 1;
@@ -558,7 +558,7 @@ export default {
         }
       }
 
-      // 水柱
+      // Water stream
       stream.on = qf > 0.015;
       if (stream.on) {
         stream.lip = pose.lip;
@@ -578,7 +578,7 @@ export default {
     };
     const stream = { on: false, x: gx, y: baseY };
 
-    /* ---------- 畫 ---------- */
+    /* ---------- Drawing ---------- */
 
     const wallPts = (gl, p, side) => {
       const ib = p.y - gl.g.base * U * p.s;
@@ -606,7 +606,7 @@ export default {
       const rS = radius(g, lvl) * U * s;
       const wall = 0.022 * U * s;
 
-      // 桌上的影子與液體透下來的光
+      // Shadow on the table and light passing through the liquid
       ctx.save();
       ctx.translate(p.x + 0.05 * U * s, p.y);
       ctx.scale(1, 0.18);
@@ -626,7 +626,7 @@ export default {
       }
       ctx.restore();
 
-      // 高腳杯的腳
+      // Stem of the stemware
       if (g.R) {
         const fr = g.foot * U * s;
         ctx.beginPath();
@@ -650,8 +650,8 @@ export default {
         ctx.fill();
       }
 
-      // 杯身（外壁）
-      // 外壁：由左上往下、繞過杯底、再往右上（不封口，杯口另外畫）
+      // Glass body (outer wall)
+      // Outer wall: from the top-left down, around the bottom, then up to the top-right (left open; the rim is drawn separately)
       const outline = (close) => {
         ctx.beginPath();
         for (let i = L.length - 1; i >= 0; i--) {
@@ -679,14 +679,14 @@ export default {
       ctx.fillStyle = body;
       ctx.fill();
 
-      // 杯口後緣
+      // Back edge of the rim
       ctx.beginPath();
       ctx.ellipse(p.x, it, rTop, rTop * 0.13, 0, Math.PI, Math.PI * 2);
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // 液體
+      // Liquid
       if (gl.f > 0.002) {
         ctx.save();
         ctx.beginPath();
@@ -717,7 +717,7 @@ export default {
         eg.addColorStop(1, 'rgba(0,0,0,0.25)');
         ctx.fillStyle = eg;
         ctx.fill();
-        // 泡泡
+        // Bubbles
         ctx.beginPath();
         for (const b of gl.bubbles) {
           const bx = p.x + (b.x - gx) * s;
@@ -728,7 +728,7 @@ export default {
         ctx.strokeStyle = rgba(liq.bub, 0.55);
         ctx.lineWidth = 0.8;
         ctx.stroke();
-        // 水面
+        // Water surface
         ctx.beginPath();
         ctx.ellipse(p.x, sY, rS, ry, ang, 0, Math.PI * 2);
         ctx.fillStyle = rgba(liq.surf, 0.75);
@@ -738,7 +738,7 @@ export default {
         ctx.strokeStyle = 'rgba(255,255,255,0.45)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        // 泡沫
+        // Foam
         if (gl.foam > 0.5) {
           const fh = gl.foam * s;
           ctx.beginPath();
@@ -766,7 +766,7 @@ export default {
         ctx.restore();
       }
 
-      // 杯底的厚玻璃
+      // Thick glass at the bottom
       if (!g.R) {
         ctx.beginPath();
         ctx.ellipse(p.x, ib, rBot, rBot * 0.13, 0, 0, Math.PI * 2);
@@ -777,7 +777,7 @@ export default {
         ctx.fillRect(p.x - rBot - wall, ib, (rBot + wall) * 2, p.y - ib);
       }
 
-      // 刻度線
+      // Fill line
       if (gl.state !== 'shelf') {
         const ly = ib - g.line * h;
         const lr = radius(g, g.line) * U * s + wall * 0.5;
@@ -788,7 +788,7 @@ export default {
         ctx.stroke();
       }
 
-      // 反光
+      // Highlights
       outline(false);
       ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 1;
@@ -804,7 +804,7 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.14)';
       ctx.lineWidth = 0.014 * U * s;
       ctx.stroke();
-      // 杯口
+      // Rim
       ctx.beginPath();
       ctx.ellipse(p.x, it, rTop + wall * 0.5, (rTop + wall * 0.5) * 0.13, 0, 0, Math.PI);
       ctx.strokeStyle = 'rgba(255,255,255,0.55)';
@@ -823,7 +823,7 @@ export default {
         const x = lx + stream.vx * t + (reducedMotion ? 0 : Math.sin(time * 28 + i * 1.3) * 0.6 * (i / N));
         const y = ly + 0.5 * stream.g * t * t;
         const w = stream.w * lerp(1, 0.62, i / N) * 0.5;
-        // 方向：切線的法向量
+        // Direction: normal to the tangent
         const dx = stream.vx;
         const dy = stream.g * t + 1e-3;
         const l = Math.hypot(dx, dy);
@@ -841,7 +841,7 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.5)';
       ctx.lineWidth = Math.max(0.8, stream.w * 0.12);
       ctx.stroke();
-      // 衝擊處的水花
+      // Splash at the impact point
       ctx.beginPath();
       for (let i = 0; i < 5; i++) {
         const a = Math.PI + (i / 4) * Math.PI;
@@ -855,7 +855,7 @@ export default {
 
     const drawJug = (info) => {
       const { pose, W, ys } = info;
-      // 壺裡的水（水面保持水平）
+      // Water in the jug (surface stays level)
       const water = clipPoly(W, (p) => p[1] - ys);
       if (water.length > 2) {
         ctx.beginPath();
@@ -872,7 +872,7 @@ export default {
         lg.addColorStop(1, rgba(liq.deep));
         ctx.fillStyle = lg;
         ctx.fill();
-        // 水面那條亮線
+        // Bright line along the water surface
         let xa = Infinity;
         let xb = -Infinity;
         for (const p of water) {
@@ -894,7 +894,7 @@ export default {
       ctx.translate(pose.lip[0], pose.lip[1]);
       ctx.rotate(pose.ang);
       ctx.scale(U, U);
-      // 把手
+      // Handle
       ctx.beginPath();
       ctx.moveTo(0.6, 0.2);
       ctx.bezierCurveTo(0.84, 0.2, 0.86, 0.62, 0.6, 0.7);
@@ -904,7 +904,7 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.4)';
       ctx.lineWidth = 0.012;
       ctx.stroke();
-      // 壺身
+      // Jug body
       ctx.beginPath();
       JUG.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
@@ -919,13 +919,13 @@ export default {
       ctx.lineWidth = 0.022;
       ctx.lineJoin = 'round';
       ctx.stroke();
-      // 壺口
+      // Jug mouth
       ctx.beginPath();
       ctx.ellipse(0.4, 0.052, 0.2, 0.028, 0, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(255,255,255,0.45)';
       ctx.lineWidth = 0.012;
       ctx.stroke();
-      // 反光
+      // Highlights
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0.16, 0.24);
@@ -940,7 +940,7 @@ export default {
       ctx.lineWidth = 0.014;
       ctx.stroke();
       ctx.restore();
-      // 放在桌上時的影子
+      // Shadow while resting on the table
       if (jug.lift < 1) {
         const r = restLip();
         ctx.save();
@@ -963,7 +963,7 @@ export default {
     const stopLoop = loop((dt) => {
       time += dt;
       const info = step(dt);
-      // 沒有東西在動就不重畫
+      // Skip redrawing when nothing is moving
       const gl = glasses[cur];
       const busy =
         jug.held || (jug.lift > 0 && jug.lift < 1) || Math.abs(jug.tilt - jug.tiltT) > 0.002 || jug.sq > 0.0005 ||
@@ -971,7 +971,7 @@ export default {
       if (!busy && !dirty) return;
       dirty = false;
       ctx.drawImage(bg, 0, 0, v.w, v.h);
-      // 由後往前畫：架上的杯子、現在的杯子、水柱、壺
+      // Draw back to front: shelved glasses, the current glass, the stream, the jug
       const order = glasses.filter((g) => g.state === 'shelf' || g.state === 'leave').sort((a, b) => glassPos(a).y - glassPos(b).y);
       for (const g of order) drawGlass(g, glassPos(g));
       if (gl.state === 'pour' || gl.state === 'enter') drawGlass(gl, glassPos(gl), gl.state === 'pour' ? info : null);

@@ -1,4 +1,4 @@
-// 所有小遊戲共用的工具：畫布、迴圈、指標、音效、震動、手勢提示。
+// Shared helpers for every game: canvas, loop, pointer input, sound, haptics and gesture hints.
 
 export const palette = {
   paper: '#1d1b19',
@@ -23,7 +23,7 @@ export const ease = {
   inOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
   outBack: (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2,
 };
-// 可重現的亂數（mulberry32）：同一個 seed 每次產生同一串數字，轉向重畫時用得到。
+// Seeded random numbers (mulberry32). The same seed always gives the same sequence, which helps redraw a scene after rotation.
 export function seeded(seed = 1) {
   let s = seed >>> 0;
   return () => {
@@ -35,7 +35,7 @@ export function seeded(seed = 1) {
   };
 }
 
-// 讀 env(safe-area-inset-*)，單位 px。
+// Reads env(safe-area-inset-*) in px.
 let insetProbe = null;
 export function safeInsets() {
   if (!insetProbe) {
@@ -61,7 +61,7 @@ export function shuffle(list) {
   return a;
 }
 
-// 鋪滿 stage 的高解析畫布。座標一律用 CSS px。
+// A high-DPI canvas that fills the stage. All coordinates are in CSS px.
 export function makeCanvas(stage) {
   const canvas = document.createElement('canvas');
   canvas.className = 'fill';
@@ -90,15 +90,15 @@ export function makeCanvas(stage) {
   return view;
 }
 
-// requestAnimationFrame 迴圈，dt 單位是秒（上限 0.05）。回傳停止函式。
+// requestAnimationFrame loop. dt is in seconds (capped at 0.05). Returns a stop function.
 export function loop(fn) {
   let on = true;
   let last = performance.now();
   let id = requestAnimationFrame(function tick(t) {
     if (!on) return;
-    // 先排下一幀：就算這一幀丟例外，遊戲也不會整個停住
+    // Schedule the next frame first, so an exception in this frame does not stop the game
     id = requestAnimationFrame(tick);
-    // rAF 時間戳可能早於或等於上一幀，dt ≤ 0 的那一格直接跳過，避免除以零
+    // rAF timestamps can be earlier than or equal to the last frame; skip frames with dt <= 0 to avoid dividing by zero
     const dt = Math.min(0.05, (t - last) / 1000);
     if (!(dt > 0)) return;
     last = t;
@@ -111,8 +111,8 @@ export function loop(fn) {
   return () => { on = false; cancelAnimationFrame(id); };
 }
 
-// 指標事件（滑鼠、觸控、筆都適用），座標相對於 el。
-// move(p, held) 會收到 coalesced 事件，快速滑動也不會漏點。
+// Pointer events (mouse, touch and pen), with coordinates relative to el.
+// move(p, held) receives coalesced events, so fast swipes do not skip points.
 export function onPointer(el, { down, move, up } = {}) {
   const held = new Set();
   const pos = (e) => {
@@ -150,7 +150,7 @@ export function haptic(pattern = 8) {
   try { navigator.vibrate?.(pattern); } catch {}
 }
 
-// 手勢提示：stage 座標 (x, y)；給 toX/toY 就變成拖曳提示。回傳移除函式。
+// Gesture hint at stage coordinates (x, y). Passing toX/toY turns it into a drag hint. Returns a remove function.
 export function hint(stage, { x, y, toX, toY, delay = 1.2 } = {}) {
   const el = document.createElement('div');
   el.className = 'hint';
@@ -166,7 +166,7 @@ export function hint(stage, { x, y, toX, toY, delay = 1.2 } = {}) {
   return () => el.remove();
 }
 
-/* ---------- 音效：全部用 Web Audio 即時合成，不載入音檔 ---------- */
+/* ---------- Sound: everything is synthesized live with Web Audio; no audio files are loaded ---------- */
 
 const MUTE_KEY = 'ahh.muted';
 let muted = false;
@@ -191,7 +191,7 @@ function audio() {
   return ac;
 }
 
-// 給需要自訂音色的遊戲：AudioContext 與主輸出（已接壓縮器、會跟著靜音）。
+// For games that build their own sounds: the AudioContext and the master output (already routed through the compressor and the mute switch).
 export const audioContext = () => audio();
 export const audioOut = () => (audio(), master);
 
@@ -260,7 +260,7 @@ function burst(t, type, freq, q, peak, decay, attack = 0.001) {
 const PENTA = [0, 2, 4, 7, 9];
 
 export const sfx = {
-  // 泡泡破掉：低頻悶響 + 中頻氣爆
+  // A bubble popping: a low thump plus a mid-range burst of air
   pop({ pitch = 1, gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -268,21 +268,21 @@ export const sfx = {
     burst(t, 'highpass', 4200, 0.7, 0.25 * gain, 0.02);
     tone(t, 'sine', 230 * pitch, 70, 0.09, 0.5 * gain);
   },
-  // 清脆的小喀噠（原子筆、開關、卡入）
+  // A small crisp click (a pen, a switch, something snapping into place)
   click({ pitch = 1, gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
     burst(t, 'bandpass', 3400 * pitch, 4, 0.55 * gain, 0.025, 0.0005);
     tone(t, 'sine', 1900 * pitch, 1700 * pitch, 0.03, 0.12 * gain);
   },
-  // 木頭輕敲（骨牌、木塊）
+  // A light knock on wood (dominoes, wooden blocks)
   tick({ pitch = 1, gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
     tone(t, 'triangle', 540 * pitch, 380 * pitch, 0.07, 0.55 * gain);
     burst(t, 'bandpass', 1900 * pitch, 2, 0.35 * gain, 0.03);
   },
-  // 沙沙的碎裂聲（切沙、削肥皂）
+  // A grainy crunch (slicing sand, shaving soap)
   crunch({ gain = 1, grains = 7, dur = 0.09 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -290,7 +290,7 @@ export const sfx = {
       burst(t + Math.random() * dur, 'bandpass', rand(2000, 5200), 1.2, rand(0.18, 0.45) * gain, rand(0.01, 0.03));
     }
   },
-  // 木頭斷開（拆筷子）
+  // Wood snapping apart (splitting chopsticks)
   snap({ gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -300,7 +300,7 @@ export const sfx = {
     burst(t, 'highpass', 5000, 0.7, 0.3 * gain, 0.015);
     tone(t, 'sine', 160, 60, 0.08, 0.35 * gain);
   },
-  // 氣流掃過（滑動、撕開、切下）
+  // A sweep of air (swipes, peeling, cutting)
   swish({ dur = 0.25, gain = 1, from = 700, to = 2800 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -308,14 +308,14 @@ export const sfx = {
     f.frequency.exponentialRampToValueAtTime(to, t + dur);
     noise(t, dur).connect(f).connect(envGain(t, dur * 0.3, 0.35 * gain, dur * 0.7));
   },
-  // 低沉落地
+  // A low thud when something lands
   thud({ pitch = 1, gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
     tone(t, 'sine', 120 * pitch, 45 * pitch, 0.16, 0.7 * gain);
     burst(t, 'lowpass', 500, 0.7, 0.3 * gain, 0.05);
   },
-  // 五聲音階的一個音，i 越大越高（適合累進回饋）
+  // One note of a pentatonic scale; higher i means a higher note (useful for rising feedback)
   note(i = 0, { gain = 1 } = {}) {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -324,7 +324,7 @@ export const sfx = {
     tone(t, 'sine', f, f, 0.6, 0.22 * gain, 0.004);
     tone(t, 'triangle', f * 2, f * 2, 0.25, 0.04 * gain, 0.004);
   },
-  // 完成時的柔和雙音
+  // A soft chime for finishing a game
   chime() {
     if (!ready()) return;
     const t = ac.currentTime;
@@ -333,7 +333,7 @@ export const sfx = {
       tone(t + d, 'triangle', f * 2, f * 2, 0.4, 0.025, 0.006);
     });
   },
-  // 持續的嘶嘶聲（水柱、撕膜、攪拌）。set(0~1, 濾波頻率) 即時調整，用完記得 stop()。
+  // A continuous hiss (water jets, peeling film, stirring). Adjust it live with set(0..1, filterHz) and call stop() when done.
   hiss({ type = 'bandpass', freq = 1200, q = 0.6 } = {}) {
     const a = audio();
     const g = a.createGain();

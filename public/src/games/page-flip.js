@@ -1,8 +1,8 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, seeded, shuffle, ease, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 翻書：拖右頁的頁角往左翻（往回翻就拖左頁），點一下也會自己翻。
-// 頁面捲起來的樣子：以「原本頁角」與「手指」的垂直平分線當折線，折過去的部分鏡射過來，顯示背面。
-// 頁面只有色塊、插畫、圖紋。往前翻 10 頁，最後攤開是一張橫跨兩頁的完整插畫。
+// Flipping pages: drag the corner of the right page to the left to turn it (drag the left page to go back). A tap also turns the page on its own.
+// The page curl: the perpendicular bisector between the original page corner and the finger is the fold line; the folded part is mirrored across it and shows the back side.
+// Pages hold only color blocks, illustrations and patterns. After turning 10 pages forward, the last spread opens to one full illustration across both pages.
 
 const TOP = 76;
 const BOTTOM = 28;
@@ -23,7 +23,7 @@ const C = {
   cream: '#f3ead8',
 };
 
-/* ---------- 頁面插畫（只有形狀與顏色） ---------- */
+/* ---------- Page illustrations (shapes and colors only) ---------- */
 
 const hillsPath = (g, w, y, amp, ph, freq, h) => {
   g.beginPath();
@@ -92,7 +92,7 @@ const PAGES = {
       g.fillStyle = col;
       g.fill();
     });
-    // 小帆船
+    // Small sailboat
     const bx = w * (0.25 + r() * 0.2);
     const by = h * 0.47;
     g.fillStyle = C.brown;
@@ -503,7 +503,7 @@ const PAGES = {
 };
 const KINDS = Object.keys(PAGES);
 
-// 蝴蝶頁：小小的重複圖紋
+// Endpaper: a small repeating pattern
 function endpaper(g, w, h) {
   g.fillStyle = '#4b6159';
   g.fillRect(0, 0, w, h);
@@ -522,7 +522,7 @@ function endpaper(g, w, h) {
   }
 }
 
-// 扉頁：一枚小徽章
+// Title page: a small emblem
 function emblem(g, w, h) {
   const cx = w / 2;
   const cy = h * 0.42;
@@ -545,7 +545,7 @@ function emblem(g, w, h) {
   g.restore();
 }
 
-// 最後的跨頁大插畫：黃昏的湖邊
+// The final two-page illustration: a lakeside at dusk
 function panorama(g, w, h, r) {
   const sky = g.createLinearGradient(0, 0, 0, h * 0.6);
   sky.addColorStop(0, '#46506a');
@@ -577,14 +577,14 @@ function panorama(g, w, h, r) {
     g.fillStyle = col;
     g.fill();
   });
-  // 湖面與倒影
+  // Lake surface and reflections
   const lake = g.createLinearGradient(0, h * 0.6, 0, h);
   lake.addColorStop(0, '#d79a7a');
   lake.addColorStop(0.5, '#6e5c6a');
   lake.addColorStop(1, '#2f3441');
   g.fillStyle = lake;
   g.fillRect(0, h * 0.6, w, h * 0.4);
-  // 水面上太陽的倒影：一道柔和的光柱
+  // Sun reflection on the water: a soft column of light
   g.save();
   g.translate(sx, h * 0.6);
   g.scale(1, 5);
@@ -594,7 +594,7 @@ function panorama(g, w, h, r) {
   g.fillStyle = rf;
   g.fillRect(-w * 0.06, 0, w * 0.12, w * 0.06);
   g.restore();
-  // 松樹剪影與小屋
+  // Pine tree silhouettes and a cabin
   const tree = (x, base, s) => {
     g.fillStyle = '#232631';
     g.beginPath();
@@ -652,7 +652,7 @@ function clip(pts, f) {
 
 export default {
   id: 'page-flip',
-  label: '翻書',
+  label: 'Flipping pages',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 12c-5-3-12-3-18-1v27c6-2 13-2 18 1"/><path d="M24 12v27" opacity=".45"/><path d="M24 12c4-3 9-4 14-3l-4 24c-4 0-7 2-10 6" opacity=".7"/><path d="M38 9c2 6 3 13 4 29-6-2-12-1-18 1"/></svg>`,
 
   mount(stage, api) {
@@ -660,7 +660,7 @@ export default {
     const { ctx } = v;
     const seed = (Math.random() * 1e9) | 0;
 
-    // 每一面的內容：0 蝴蝶頁、1 扉頁、2–19 插畫、20–21 跨頁大圖
+    // Content of each page: 0 endpaper, 1 title page, 2–19 illustrations, 20–21 the two-page illustration
     const order = [];
     let pool = shuffle(KINDS);
     while (order.length < 18) {
@@ -677,7 +677,7 @@ export default {
     let Y0 = 0;
     let bg = null;
     let pano = null;
-    let k = 0; // 現在攤開的是第幾個跨頁（0–LEAVES）
+    let k = 0; // Index of the spread currently open (0–LEAVES)
     let drag = null; // { dir, cy, off, p, limit }
     let anim = null; // { dir, cy, from, to, t, dur, done }
     let dirty = true;
@@ -687,7 +687,7 @@ export default {
     let shine = -1;
     let last = null;
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     let hiss = null;
@@ -714,7 +714,7 @@ export default {
       s.connect(fl).connect(e).connect(vo.out);
       s.start(t, Math.random() * 1.5, dur + 0.02);
     };
-    // 紙彎折的喀嗒：振幅取冪律 p(E) ∝ E^-1.1（大量小聲、少數大聲）
+    // Crackle of bending paper: amplitudes follow a power law p(E) ∝ E^-1.1 (many quiet, a few loud)
     const crackle = () => {
       const vo = voice(0.05);
       if (!vo) return;
@@ -739,18 +739,18 @@ export default {
       o.stop(vo.t + 0.13);
     };
 
-    /* ---------- 版面與紙面 ---------- */
+    /* ---------- Layout and paper ---------- */
 
     const paperTex = (g, w, h, side) => {
       g.fillStyle = PAPER;
       g.fillRect(0, 0, w, h);
     };
     const finishPaper = (g, w, h, side) => {
-      // 紙紋
+      // Paper texture
       const rnd = seeded(seed + side * 13);
       g.fillStyle = 'rgba(120,90,60,0.05)';
       for (let i = 0; i < 160; i++) g.fillRect(rnd() * w, rnd() * h, 1, 1);
-      // 靠書脊那側的陰影
+      // Shadow on the side near the spine
       const gx = side < 0 ? w : 0;
       const gg = g.createLinearGradient(gx, 0, gx - side * -w * 0.16, 0);
       gg.addColorStop(0, 'rgba(60,40,20,0.3)');
@@ -764,9 +764,9 @@ export default {
       g.fillStyle = og;
       g.fillRect(0, 0, w, h);
     };
-    // 第 i 面（偶數在左頁、奇數在右頁）
+    // Page i (even on the left, odd on the right)
     const face = (i) => {
-      if (i < 0 || i >= faces.length) i = -1; // 書殼內側：一張素紙
+      if (i < 0 || i >= faces.length) i = -1; // Inside of the cover: a blank sheet
       if (cache.has(i)) return cache.get(i);
       const dpr = v.dpr;
       const c = document.createElement('canvas');
@@ -833,7 +833,7 @@ export default {
       lamp.addColorStop(1, 'rgba(0,0,0,0.35)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, v.w, v.h);
-      // 書的影子
+      // Shadow of the book
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.55)';
       g.shadowBlur = 30 * dpr;
@@ -846,7 +846,7 @@ export default {
       bg = c;
     };
 
-    // 先畫好下一個跨頁，拖的時候才不會卡一下
+    // Pre-render the next spread so dragging doesn't stutter
     let prefetchTimer = 0;
     const prefetch = () => {
       clearTimeout(prefetchTimer);
@@ -870,7 +870,7 @@ export default {
     });
     removeHint = api.hint({ x: X0 + W * 0.9, y: Y0 + H * 0.88, toX: X0 - W * 0.4, toY: Y0 + H * 0.8 });
 
-    /* ---------- 折頁幾何 ---------- */
+    /* ---------- Fold geometry ---------- */
 
     const geo = (dir, cy, P) => {
       const C0 = [X0 + dir * W, cy];
@@ -900,7 +900,7 @@ export default {
       return { p, len, n, M, md, leaf, F, S, Fr: F.map(refl) };
     };
 
-    /* ---------- 畫 ---------- */
+    /* ---------- Drawing ---------- */
 
     const path = (pts, ox = 0, oy = 0) => {
       ctx.beginPath();
@@ -909,7 +909,7 @@ export default {
     };
 
     const drawBook = () => {
-      // 書殼
+      // Cover
       const leftN = k + 1;
       const rightN = LEAVES - k + 1;
       const tl = Math.min(10, leftN * 1.1);
@@ -920,7 +920,7 @@ export default {
       ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       ctx.fillRect(X0 - W - tl - 8, Y0 - 6, W * 2 + tl + tr + 16, 1.5);
-      // 兩邊的書頁厚度
+      // Page-block thickness on both sides
       const stack = (x, w, t, sgn) => {
         ctx.fillStyle = '#d6cbb3';
         ctx.fillRect(sgn < 0 ? x - t : x, Y0 + 1, w + t, H + t * 0.5);
@@ -946,8 +946,8 @@ export default {
       const back = dir > 0 ? L(k + 1) : R(k - 1);
       const under = dir > 0 ? R(k + 1) : L(k - 1);
       const stay = dir > 0 ? L(k) : R(k);
-      const lx = dir > 0 ? X0 : X0 - W; // 被翻的這頁的位置
-      const ox = dir > 0 ? X0 - W : X0; // 另一頁
+      const lx = dir > 0 ? X0 : X0 - W; // Position of the page being turned
+      const ox = dir > 0 ? X0 - W : X0; // The other page
       ctx.drawImage(stay, ox, Y0, W, H);
       ctx.drawImage(under, lx, Y0, W, H);
       if (G.S.length > 2) {
@@ -960,7 +960,7 @@ export default {
       if (G.F.length < 3) return G;
       const { n, M } = G;
       const sw = clamp(G.len * 0.35, 6, W * 0.35);
-      // 掀起處底下那頁的影子
+      // Shadow on the page under the lifted part
       ctx.save();
       path(G.F);
       ctx.clip();
@@ -970,14 +970,14 @@ export default {
       ctx.fillStyle = sg;
       ctx.fillRect(X0 - W - 20, Y0 - 20, W * 2 + 40, H + 40);
       ctx.restore();
-      // 翻起那片投在書上的影子
+      // Shadow the lifted flap casts on the book
       path(G.Fr, -n[0] * 5, -n[1] * 5 + 4);
       ctx.fillStyle = 'rgba(20,12,6,0.12)';
       ctx.fill();
       path(G.Fr, -n[0] * 2, -n[1] * 2 + 2);
       ctx.fillStyle = 'rgba(20,12,6,0.12)';
       ctx.fill();
-      // 背面：先對書脊鏡射，再對折線鏡射
+      // Back side: mirror across the spine first, then across the fold line
       ctx.save();
       path(G.Fr);
       ctx.clip();
@@ -988,7 +988,7 @@ export default {
       ctx.transform(-1, 0, 0, 1, 2 * X0, 0);
       ctx.drawImage(back, ox, Y0, W, H);
       ctx.restore();
-      // 捲曲的光影：折線附近亮、遠端暗
+      // Curl shading: bright near the fold line, dark at the far end
       ctx.save();
       path(G.Fr);
       ctx.clip();
@@ -1017,7 +1017,7 @@ export default {
         ctx.drawImage(L(k), X0 - W, Y0, W, H);
         ctx.drawImage(R(k), X0, Y0, W, H);
       }
-      // 書脊的折痕
+      // Crease at the spine
       const sg = ctx.createLinearGradient(X0 - 6, 0, X0 + 6, 0);
       sg.addColorStop(0, 'rgba(40,25,10,0)');
       sg.addColorStop(0.5, 'rgba(40,25,10,0.22)');
@@ -1040,7 +1040,7 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const corner = (dir, y) => (y < Y0 + H / 2 ? Y0 : Y0 + H);
 
@@ -1053,7 +1053,7 @@ export default {
 
     const canFlip = (dir) => (dir > 0 ? k < LEAVES : k > 0);
 
-    // 翻完一頁（動畫跑完，或使用者急著翻下一頁時直接跳到結尾）
+    // Finish a page turn (when the animation ends, or skip to the end when the user hurries to the next page)
     const endAnim = () => {
       const a = anim;
       anim = null;
@@ -1079,7 +1079,7 @@ export default {
         const dir = p.x >= X0 ? 1 : -1;
         const cy = corner(dir, p.y);
         const C0 = [X0 + dir * W, cy];
-        // 拿不起來的那頁（第一頁的左邊）只能微微掀一下
+        // The page that can't be picked up (left of the first page) can only lift slightly
         drag = { dir, cy, off: [C0[0] - p.x, C0[1] - p.y], p: C0, start: [p.x, p.y], t: performance.now(), limit: canFlip(dir) ? Infinity : W * 0.12, vx: 0 };
         if (!hiss) hiss = api.sfx.hiss({ type: 'bandpass', freq: 2500, q: 0.7 });
         last = { x: p.x, y: p.y, t: performance.now(), area: 0 };
@@ -1096,10 +1096,10 @@ export default {
         const dt = Math.max(1, now - last.t) / 1000;
         const spd = Math.hypot(p.x - last.x, p.y - last.y) / dt;
         drag.vx = lerp(drag.vx, (p.x - last.x) / dt, 0.4);
-        // 紙摩擦：中心頻率與音量跟速度
+        // Paper friction: center frequency and volume follow the speed
         const lv = clamp(spd / 1400, 0, 1);
         hiss?.set(Math.sqrt(lv) * 0.6, 1000 + 5000 * lv);
-        // 彎折越快，喀嗒越密
+        // The faster the bend, the denser the crackle
         const G = geo(drag.dir, drag.cy, q);
         const def = G.len;
         crackAcc += (Math.abs(def - last.area) / W) * 26;
@@ -1122,7 +1122,7 @@ export default {
           startAnim(d.dir, d.cy, G.p, false);
           if (moved < 8) whump(0.4);
         } else if (moved < 8 && quick) {
-          // 點一下：自己翻過去
+          // Tap: the page turns on its own
           startAnim(d.dir, d.cy, [X0 + d.dir * W * 0.96, d.cy - (d.cy === Y0 ? -1 : 1) * H * 0.02], true);
         } else {
           const crossed = d.dir > 0 ? G.p[0] < X0 : G.p[0] > X0;
@@ -1133,7 +1133,7 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       if (anim) {

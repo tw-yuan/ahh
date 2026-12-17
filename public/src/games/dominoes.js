@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, palette, safeInsets } from '../kit.js';
 import { World, Vec2, Box, Circle, Polygon, MouseJoint, AABB } from '../../vendor/planck-1.5.1.mjs';
 
-// 推骨牌（側視、真物理）：層架上的骨牌連鎖倒下，從架子末端掉到斜槽、轉向下一層。
-// 骨牌隨時都能抓、甩、點；右下角的按鈕可以再拿骨牌丟。原本排好的骨牌全倒就完成。
-// 世界單位是公尺，骨牌高 1；y 往上。
+// Dominoes (side view, real physics): dominoes on shelves fall in a chain, drop off the end of each shelf onto a ramp, and turn toward the next level.
+// You can grab, fling, or tap dominoes at any time; the button at the lower right gives you more dominoes to throw. Knock over all the original dominoes to finish.
+// World units are meters, and a domino is 1 tall; y points up.
 
 const TOP = 76;
 const H = 1, T = 0.2, SP = 0.6;
 const GRAVITY = 22;
 const STEP = 1 / 60;
-const STEP_H = 0.25;       // 層架中間的小台階高度
+const STEP_H = 0.25;       // height of the small step in the middle of a shelf
 const MAX_EXTRA = 40;
 const BTN = 56;
 
@@ -18,7 +18,7 @@ const rgb = (c) => `rgb(${c.map((q) => clamp(q, 0, 255) | 0).join(',')})`;
 
 export default {
   id: 'dominoes',
-  label: '推骨牌',
+  label: 'Dominoes',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="14" width="7" height="24" rx="1.5"/><rect x="17" y="14" width="7" height="24" rx="1.5" transform="rotate(14 24 38)" opacity=".8"/><rect x="29" y="14" width="7" height="24" rx="1.5" transform="rotate(48 36 38)" opacity=".6"/><path d="M4 41h40" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -28,14 +28,14 @@ export default {
     const bottomPad = Math.max(14, insets.bottom + 8);
     const small = Math.min(v.w, v.h) < 600 || matchMedia('(pointer: coarse)').matches;
 
-    /* ---------- 依第一次的畫面產生布局（之後轉向只重新縮放） ---------- */
+    /* ---------- Build the layout from the first screen size (later rotations only rescale) ---------- */
     const m = 12;
     const portrait = v.h > v.w * 1.1;
     const availW = v.w - m * 2;
     const availH = v.h - bottomPad - TOP - 10;
     const ppm0 = portrait ? clamp(availW / 10.2, 32, 68) : clamp(Math.min(availW / 17, availH / 7.6), 32, 72);
-    const Wm = availW / ppm0;          // 世界寬（兩側有牆）
-    const Hs = availH / ppm0;          // 地面到可用頂端的高度
+    const Wm = availW / ppm0;          // world width (walls on both sides)
+    const Hs = availH / ppm0;          // height from the ground to the usable top
     const maxN = small ? 60 : 72;
     const k = clamp(Math.floor((Hs - 1.7) / 2.45) + 1, 2, portrait ? 6 : 3);
     const perMax = Math.floor((Wm - 3.2) / SP);
@@ -43,9 +43,9 @@ export default {
     const need = Math.min(Wm - 0.6, per * SP + 2.9);
     const xa = (Wm - need) / 2 + 0.3, xb = xa + need - 0.6;
     const zone = (BTN + 24 + Math.max(insets.right, insets.bottom)) / ppm0;
-    const xbG = Math.min(xb, Wm - zone); // 地面右側讓給按鈕
+    const xbG = Math.min(xb, Wm - zone); // leave the right side of the ground for the button
 
-    // 每層：方向、台階、高度
+    // Per level: direction, step, height
     const dirs = [Math.random() < 0.5 ? 1 : -1];
     for (let j = 1; j < k; j++) dirs[j] = -dirs[j - 1];
     const steps = dirs.map((_, j) => (j < k - 1 && Math.random() < 0.5 ? STEP_H : 0));
@@ -56,13 +56,13 @@ export default {
       yE[j] = yS[j + 1] + clamp(gBase - rand(0, 0.35), 2.35, 3.3);
       yS[j] = yE[j] + steps[j];
     }
-    const topM = yS[0] + 1.3; // 結構最高處
+    const topM = yS[0] + 1.3; // top of the structure
 
-    /* ---------- 物理世界 ---------- */
+    /* ---------- Physics world ---------- */
     const world = new World({ gravity: Vec2(0, -GRAVITY) });
     const ground = world.createBody();
     ground.setUserData({ kind: 'static' });
-    const solids = []; // 靜態物件，給畫面用
+    const solids = []; // static objects, for drawing
     const solid = (cx, cy, hw, hh, a = 0, kind = 'shelf', friction = 0.6) => {
       ground.createFixture(Box(hw, hh, Vec2(cx, cy), a), { friction });
       solids.push({ cx, cy, hw, hh, a, kind });
@@ -72,11 +72,11 @@ export default {
     ground.createFixture(Box(0.25, ceil / 2 + 1, Vec2(-0.25, ceil / 2), 0), { friction: 0.3 });
     ground.createFixture(Box(0.25, ceil / 2 + 1, Vec2(Wm + 0.25, ceil / 2), 0), { friction: 0.3 });
     ground.createFixture(Box(Wm / 2 + 0.5, 0.25, Vec2(Wm / 2, ceil + 0.25), 0), { friction: 0.3 });
-    // 按鈕底下放一塊斜木，骨牌不會卡在按鈕後面
+    // A sloped block under the button keeps dominoes from getting stuck behind it
     const wedge = [Vec2(Wm - zone, 0), Vec2(Wm, 0), Vec2(Wm, zone * 0.5)];
     ground.createFixture(Polygon(wedge), { friction: 0.02 });
 
-    // 骨牌顏色：沿路徑在三個色票間柔和漸層
+    // Domino colors: a soft gradient across three swatches along the path
     const stops = shuffle(['rose', 'amber', 'sage', 'sky', 'plum']).slice(0, 3).map((key) => {
       const c = hex(palette[key]);
       const l = (c[0] + c[1] + c[2]) / 3;
@@ -87,7 +87,7 @@ export default {
       return stops[i].map((c, j) => lerp(c, stops[i + 1][j], r));
     };
 
-    const doms = [];  // 所有骨牌 {body, orig, dir, fill, fade, snd}
+    const doms = [];  // all dominoes {body, orig, dir, fill, fade, snd}
     const extras = [];
     const makeDom = (x, y, angle, color, orig, dir = 1) => {
       const body = world.createDynamicBody({ position: Vec2(x, y), angle });
@@ -97,7 +97,7 @@ export default {
       doms.push(d);
       return d;
     };
-    // 每張骨牌預先畫成小圖，每幀只要一次 drawImage
+    // Pre-render each domino to a small image so each frame needs only one drawImage
     const sprite = (d) => {
       const c = d.sprite || document.createElement('canvas');
       const w = Math.max(2, Math.round(T * ppm * v.dpr)), h = Math.max(4, Math.round(H * ppm * v.dpr));
@@ -115,7 +115,7 @@ export default {
       d.sprite = c;
     };
 
-    // 一層一層排骨牌、層架、斜槽
+    // Lay out dominoes, shelves, and ramps level by level
     const spots = [];
     let prevE = 0;
     for (let j = 0; j < k; j++) {
@@ -134,7 +134,7 @@ export default {
         spots.push([s + i * gap * d, (stepAt >= 0 && i <= stepAt ? yS[j] : yE[j]) + H / 2, d]);
       }
       if (!last) {
-        // 層架：起點那側要蓋到上一層掉下來的斜槽
+        // Shelf: the starting end extends under the ramp that drops from the level above
         const outer = j === 0 ? s - 0.45 * d : prevE + 2.05 * dirs[j - 1];
         const lo = Math.min(outer, E), hi = Math.max(outer, E);
         if (xs == null) {
@@ -145,7 +145,7 @@ export default {
           solid((a1 + b1) / 2, yS[j] - 0.1, (b1 - a1) / 2, 0.1);
           solid((a2 + b2) / 2, yE[j] - 0.1, (b2 - a2) / 2, 0.1);
         }
-        // 下一層的斜槽與支柱：把掉下來的骨牌往回導
+        // Ramp and post for the next level: guide falling dominoes back the other way
         const y2 = yS[j + 1];
         const p1 = [E + 0.3 * d, y2 + 0.9], p2 = [E + 1.9 * d, y2 + 2.0];
         const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
@@ -157,7 +157,7 @@ export default {
     spots.forEach(([x, y, d], i) => makeDom(x, y, 0, colorAt(i / Math.max(1, spots.length - 1)), true, d));
     const origs = doms.slice();
 
-    /* ---------- 排版 ---------- */
+    /* ---------- Layout ---------- */
     let ppm = ppm0, ox = 0, oy = 0;
     let bg = null;
     let dirty = true;
@@ -179,7 +179,7 @@ export default {
         g.fillRect(-s.hw * ppm, -s.hh * ppm, s.hw * 2 * ppm, s.hh * 2 * ppm);
         g.restore();
       };
-      // 地面：一張深色木桌
+      // Ground: a dark wooden table
       const [, gy] = toScreen(0, 0);
       const [gx0] = toScreen(-0.1, 0), [gx1] = toScreen(Wm + 0.1, 0);
       const grad = g.createLinearGradient(0, gy, 0, v.h);
@@ -207,7 +207,7 @@ export default {
       for (const s of solids) {
         if (s.kind === 'ground') continue;
         if (s.kind === 'shelf') {
-          // 層架下方的小托架
+          // Small bracket under the shelf
           const [lx, ly] = toScreen(s.cx - s.hw * 0.7, s.cy - s.hh);
           const [rx] = toScreen(s.cx + s.hw * 0.7, s.cy - s.hh);
           g.fillStyle = '#2c241d';
@@ -228,11 +228,11 @@ export default {
       }
     };
 
-    /* ---------- 拿骨牌的按鈕 ---------- */
+    /* ---------- Button for extra dominoes ---------- */
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'icon';
-    btn.setAttribute('aria-label', '拿一張骨牌');
+    btn.setAttribute('aria-label', 'Get a domino');
     btn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="7" height="17" rx="1.6"/><path d="M4.5 12h7" opacity=".55"/><path d="M18 8.5v7M14.5 12h7"/></svg>';
     btn.style.position = 'absolute';
     btn.style.setProperty('inline-size', `${BTN}px`);
@@ -258,7 +258,7 @@ export default {
       dirty = true;
     };
 
-    /* ---------- 提示 ---------- */
+    /* ---------- Hint ---------- */
     let removeHint = null;
     let hintTarget = null;
     const showHint = (d) => {
@@ -281,7 +281,7 @@ export default {
       if (hintTarget) showHint(hintTarget);
     });
 
-    // 從正上方往下有沒有被層架擋住；被擋就往旁邊找一條掉得下去的路
+    // Check whether a shelf blocks the drop from directly above; if so, look to the side for a clear path down
     const clearX = (x, y) => {
       const blocked = (q) => solids.some((s) => s.kind === 'shelf' && s.cy > y + 0.6 && Math.abs(q - s.cx) < s.hw + 0.35);
       for (let r = 0; r < 4; r += 0.1) {
@@ -293,7 +293,7 @@ export default {
     const spawn = () => {
       let x = rand(0.2, 0.8) * Wm;
       if (firstStanding && Math.random() < (removeHint ? 0.8 : 0.5)) {
-        // 落在它「後面」（連鎖來的那一側），才會把它往前推倒
+        // Only a domino landing "behind" it (the side the chain comes from) knocks it forward
         const p = firstStanding.body.getPosition();
         x = clearX(p.x - firstStanding.dir * 0.45, p.y) + rand(-0.3, 0.3);
       }
@@ -325,7 +325,7 @@ export default {
     btn.addEventListener('pointerleave', stopRepeat);
     btn.addEventListener('click', onBtnClick);
 
-    /* ---------- 聲音：依撞擊力道 ---------- */
+    /* ---------- Sound: based on impact force ---------- */
     const fresh = new Set();
     let lastSnd = 0;
     world.on('begin-contact', (c) => fresh.add(c));
@@ -336,7 +336,7 @@ export default {
       const ua = c.getFixtureA().getBody().getUserData() || {};
       const ub = c.getFixtureB().getBody().getUserData() || {};
       const ni = imp.normalImpulses;
-      const jn = ((ni[0] || 0) + (c.getManifold().pointCount > 1 ? ni[1] || 0 : 0)) / 0.2; // 骨牌質量約 0.2
+      const jn = ((ni[0] || 0) + (c.getManifold().pointCount > 1 ? ni[1] || 0 : 0)) / 0.2; // domino mass is about 0.2
       const now = performance.now();
       if (now - lastSnd < 14) return;
       const da = ua.d, db = ub.d;
@@ -350,7 +350,7 @@ export default {
       else api.sfx.tick({ pitch: rand(0.9, 1.14), gain: clamp(jn / 2.6, 0.12, 0.85) });
     });
 
-    /* ---------- 指標：點＝輕推、拖＝抓著甩、空白處拖＝手指撥 ---------- */
+    /* ---------- Pointer: tap = gentle push, drag = grab and fling, drag on empty space = finger flick ---------- */
     const ptrs = new Map();
     const gap = (d, wp) => {
       const lp = d.body.getLocalPoint(wp);
@@ -358,7 +358,7 @@ export default {
     };
     const pick = (wp, prefer) => {
       const r = Math.max(0.4, 22 / ppm);
-      if (prefer && gap(prefer, wp) < r) return prefer; // 點在提示的那張附近，就是要推它
+      if (prefer && gap(prefer, wp) < r) return prefer; // A tap near the hinted domino means the player wants to push it
       let best = null, bd = r;
       for (const d of doms) {
         if (d.fade) continue;
@@ -381,7 +381,7 @@ export default {
       if (st.joint) { world.destroyJoint(st.joint); st.joint = null; }
       if (st.finger) { world.destroyBody(st.finger); st.finger = null; }
     };
-    // 某一側是不是緊貼著別的東西（擠成一排時才換邊推；正常間距的下一張不算）
+    // Whether one side is pressed against something else (push from the other side only when packed in a row; the next domino at normal spacing doesn't count)
     const freeSide = (b, side) => {
       const p = b.getWorldPoint(Vec2(0, 0.2));
       const x0 = p.x + side * 0.13, x1 = p.x + side * 0.3;
@@ -400,9 +400,9 @@ export default {
       if (Math.abs(dx) < 0.04) {
         const f1 = freeSide(b, d.dir), f2 = freeSide(b, -d.dir);
         dir = f1 || !f2 ? d.dir : -d.dir;
-        pop = !f1 && !f2; // 兩邊都被夾住：往上彈出來
+        pop = !f1 && !f2; // pinned on both sides: pop it upward
       }
-      // 同一張連點：一次比一次大力，卡住的也推得倒
+      // Repeated taps on the same domino push harder each time, so even stuck ones can fall
       const now = performance.now();
       d.taps = now - (d.tapT || 0) < 3000 ? (d.taps || 1) + 1 : 1;
       d.tapT = now;
@@ -465,7 +465,7 @@ export default {
       },
     });
 
-    /* ---------- 繪圖 ---------- */
+    /* ---------- Drawing ---------- */
     const draw = () => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
@@ -490,7 +490,7 @@ export default {
         ctx.drawImage(d.sprite, -hw, -hh, hw * 2, hh * 2);
       }
       ctx.globalAlpha = 1;
-      // 空白處拖曳時，手指的位置
+      // Finger position while dragging on empty space
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       for (const st of ptrs.values()) {
         if (!st.finger) continue;
@@ -506,7 +506,7 @@ export default {
       }
     };
 
-    /* ---------- 主迴圈 ---------- */
+    /* ---------- Main loop ---------- */
     let acc = 0;
     let lastProgress = performance.now();
     let lastFallen = -1;
@@ -518,7 +518,7 @@ export default {
       const now = performance.now();
 
       for (const st of ptrs.values()) {
-        // 按住不動一會兒也算抓起來
+        // Holding still for a moment also counts as a grab
         if (st.mode === 'pending' && now - st.t0 > 200 && !st.d.fade) grab(st, st.wp);
         if (st.finger) {
           const p = st.finger.getPosition(), t = clampW(st.wp);
@@ -526,7 +526,7 @@ export default {
         }
       }
 
-      // 額外骨牌淡出
+      // Fade out extra dominoes
       for (let i = extras.length - 1; i >= 0; i--) {
         const d = extras[i];
         if (!d.fade) continue;
@@ -548,14 +548,14 @@ export default {
       let awake = ptrs.size > 0;
       for (const d of doms) {
         const b = d.body;
-        // 按鈕底下的角落：輕輕把東西推出來，不會卡在按鈕後面
+        // Corner under the button: gently push things out so they don't get stuck behind it
         const p = b.getPosition();
         if (p.x > Wm - zone * 1.15 && p.y < zone * 1.6) b.applyForceToCenter(Vec2(-b.getMass() * 10, 0), true);
         if (b.isAwake()) awake = true;
       }
 
-      // 完成判定：原本的骨牌都倒下而且大致靜止。
-      // 靜止時傾斜超過約 20° 一定是靠在別的東西上，就算倒下（避免卡在斜面或擠成一堆時永遠完成不了）
+      // Completion check: all original dominoes have fallen and are mostly at rest.
+      // A domino at rest tilted more than about 20° must be leaning on something, so it counts as fallen (otherwise one stuck on a slope or in a pile would block completion forever)
       let fallen = 0, still = true;
       firstStanding = null;
       for (const d of origs) {
@@ -574,9 +574,9 @@ export default {
         finished = true;
         doneTimer = setTimeout(() => api.done(), 350);
       }
-      // 一陣子沒有新的骨牌倒下、還有站著的：提示第一張還站著的
+      // If no new domino has fallen for a while and some are still standing, hint the first standing one
       if (!finished && firstStanding && !removeHint && now - lastProgress > 1800) {
-        // 優先挑旁邊有空間、推得動的那張
+        // Prefer one with room beside it that can be pushed
         const ok = origs.find((d) => Math.abs(Math.cos(d.body.getAngle())) >= 0.94 && (freeSide(d.body, d.dir) || freeSide(d.body, -d.dir)));
         showHint(ok || firstStanding);
       }

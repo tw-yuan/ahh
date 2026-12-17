@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 指尖陀螺：沿著葉片甩一下就轉，越甩越快；高速時殘影變成一圈圈的圖樣，
-// 摩擦力讓它慢慢停下。轉到最高速、再自然停下就完成。
+// Fidget spinner: flick along an arm to spin it; more flicks spin it faster. At high speed the afterimages form ring patterns,
+// and friction slowly brings it to a stop. Reach top speed, then let it stop on its own to finish.
 
 const TOP = 76;
 const BOTTOM = 28;
 const TAU = Math.PI * 2;
-const OMAX = TAU * 14; // 最高轉速（每秒 14 圈）
-const FA = 1.6; // 軸承的固定摩擦
-const FB = 0.12; // 跟轉速成正比的摩擦；從最高速大約 17 秒停
+const OMAX = TAU * 14; // Top speed (14 turns per second)
+const FA = 1.6; // Constant bearing friction
+const FB = 0.12; // Friction proportional to speed; it stops from top speed in about 17 s
 const KAPPA = 7;
 const LOBES = ['#e6b17e', '#d98f86', '#a8c3a0'];
 
@@ -17,7 +17,7 @@ const smoothstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// 持續的轉動聲：三角波頻率＝轉速×葉片數，加上被葉片頻率調幅的低通雜訊、軸承的細嘶聲
+// Continuous whirr: a triangle wave at speed × arm count, plus low-pass noise modulated at the arm rate, plus a faint bearing hiss
 function makeWhirr() {
   const ac = audioContext();
   const out = audioOut();
@@ -100,7 +100,7 @@ function makeWhirr() {
 
 export default {
   id: 'fidget-spinner',
-  label: '指尖陀螺',
+  label: 'Fidget spinner',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 4.5a7.5 7.5 0 0 1 4.3 13.6 6 6 0 0 0 2.7 4.7 7.5 7.5 0 1 1-4.2 7.4 6 6 0 0 0-5.6 0 7.5 7.5 0 1 1-4.2-7.4 6 6 0 0 0 2.7-4.7A7.5 7.5 0 0 1 24 4.5z"/><circle cx="24" cy="27" r="3.5"/><circle cx="24" cy="12" r="2.5" opacity=".5"/><circle cx="37" cy="34.5" r="2.5" opacity=".5"/><circle cx="11" cy="34.5" r="2.5" opacity=".5"/></svg>`,
 
   mount(stage, api) {
@@ -110,16 +110,16 @@ export default {
     let cx = 0;
     let cy = 0;
     let R = 100;
-    let S0 = 0; // 陀螺離屏圖的邊長（CSS px）
+    let S0 = 0; // Side length of the spinner's offscreen image (CSS px)
     let desk = null;
     let shadowImg = null;
     let discShadow = null;
-    let hi = null; // 慢的時候用的高解析版本
-    let lo = null; // 糊掉的時候用 1 倍解析就夠，省很多
+    let hi = null; // High-resolution version for slow speeds
+    let lo = null; // 1x resolution is enough once it blurs, and saves a lot of work
 
     let theta = 0;
     let omega = 0;
-    let cage = 0; // 中心軸承滾珠的角度
+    let cage = 0; // Angle of the balls in the center bearing
     let reachedMax = false;
     let maxFlash = -1;
     let finished = false;
@@ -132,7 +132,7 @@ export default {
     let idle = 0;
     const pointers = new Map();
 
-    /* ---------- 版面與離屏圖 ---------- */
+    /* ---------- Layout and offscreen images ---------- */
 
     const offscreen = (w, h, scale) => {
       const c = document.createElement('canvas');
@@ -166,7 +166,7 @@ export default {
       return [Math.cos(a) * 0.62 * R, Math.sin(a) * 0.62 * R];
     };
 
-    // 金屬圓環（軸承的內外圈）
+    // Metal rings (the bearing's inner and outer races)
     const ring = (g, x, y, r0, r1, light) => {
       g.beginPath();
       g.arc(x, y, r1, 0, TAU);
@@ -179,7 +179,7 @@ export default {
       g.fill();
     };
 
-    // 會轉的部分（不含光影，光影在合成後才加，才不會跟著轉）
+    // The rotating part, without lighting (lighting is added after compositing so it does not rotate too)
     const renderSprite = (q) => {
       const [c, g] = offscreen(S0, S0, q);
       g.scale(q, q);
@@ -190,7 +190,7 @@ export default {
       body.addColorStop(1, '#383531');
       g.fillStyle = body;
       g.fill();
-      // 車床加工的同心細紋
+      // Fine concentric lathe marks
       g.save();
       bodyPath(g);
       g.clip();
@@ -202,7 +202,7 @@ export default {
         g.stroke();
       }
       g.restore();
-      // 倒角：銅色的邊
+      // Chamfer: a copper edge
       bodyPath(g);
       g.strokeStyle = '#b07b52';
       g.lineWidth = R * 0.035;
@@ -215,14 +215,14 @@ export default {
       for (let k = 0; k < 3; k++) {
         const [x, y] = lobeCenter(k);
         const a = -Math.PI / 2 + (k * TAU) / 3;
-        // 葉尖的琺瑯彎月
+        // Enamel crescent at the arm tip
         g.beginPath();
         g.arc(x, y, R * 0.3, a - 0.75, a + 0.75);
         g.strokeStyle = LOBES[k];
         g.lineWidth = R * 0.035;
         g.lineCap = 'round';
         g.stroke();
-        // 葉片裡的軸承：外圈、滾珠、內圈
+        // Bearing in each arm: outer race, balls, inner race
         ring(g, x, y, R * 0.17, R * 0.25, true);
         g.beginPath();
         g.arc(x, y, R * 0.17, 0, TAU);
@@ -243,9 +243,9 @@ export default {
         }
         ring(g, x, y, R * 0.085, R * 0.11, false);
       }
-      // 中心軸承外圈
+      // Outer race of the center bearing
       ring(g, 0, 0, R * 0.27, R * 0.31, true);
-      // 挖空：中心與三個葉片的孔
+      // Cut out the holes in the center and the three arms
       g.globalCompositeOperation = 'destination-out';
       g.beginPath();
       g.arc(0, 0, R * 0.27, 0, TAU);
@@ -258,7 +258,7 @@ export default {
       return c;
     };
 
-    // 轉到很快時的樣子：把整個葉片在 120° 內平均（三片葉片，所以 120° 就是一整圈）
+    // Look at very high speed: average the whole spinner over 120° (with three arms, 120° is a full cycle)
     const renderFull = (sprite, Sz) => {
       const [a, ga] = offscreen(Sz, Sz, 1);
       ga.globalCompositeOperation = 'lighter';
@@ -293,7 +293,7 @@ export default {
       g.fillStyle = '#000';
       g.fill();
       shadowImg = c;
-      // 轉快時糊成圓的影子
+      // Shadow that blurs into a disc at high speed
       const [d, dg] = offscreen(64, 64, 1);
       const rg = dg.createRadialGradient(32, 32, 32 * 0.28, 32, 32, 32);
       rg.addColorStop(0, 'rgba(0,0,0,0.32)');
@@ -306,7 +306,7 @@ export default {
     const renderDesk = () => {
       const [c, g] = offscreen(v.w, v.h, v.dpr);
       g.scale(v.dpr, v.dpr);
-      // 深色胡桃木桌面
+      // Dark walnut desk
       g.fillStyle = '#251c16';
       g.fillRect(0, 0, v.w, v.h);
       let seed = 11;
@@ -364,7 +364,7 @@ export default {
     const offResize = v.onResize(layout);
     showHint();
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Input ---------- */
 
     const polar = (p) => [Math.atan2(p.y - cy, p.x - cx), Math.hypot(p.x - cx, p.y - cy)];
     const touching = (d) => d > R * 0.22 && d < R * 1.15;
@@ -388,7 +388,7 @@ export default {
         const dt = Math.max(0.004, (e.timeStamp - pt.t) / 1000);
         if (touching(d) && touching(pt.d)) {
           const wf = da / dt;
-          // 手指撥得越快，給的越多；反方向撥就煞住、倒轉
+          // A faster flick adds more speed; a flick the other way brakes and reverses it
           omega = clamp(omega + KAPPA * da * clamp(Math.abs(wf) / 12, 0.2, 2.2), -OMAX, OMAX);
           if (Math.abs(da) > 0.004) {
             removeHint?.();
@@ -405,7 +405,7 @@ export default {
         const pt = pointers.get(p.id);
         pointers.delete(p.id);
         if (!pt || pt.moved || e.timeStamp - pt.t0 > 300) return;
-        // 輕點：點在葉片哪一側，就往那邊推一下；點中心就喀一聲
+        // Tap: a tap on one side of an arm pushes it that way; a tap on the center just clicks
         if (pt.d < R * 0.22) {
           api.sfx.click({ pitch: 0.7, gain: 0.4 });
           return;
@@ -420,10 +420,10 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawCenter = (sp, glow) => {
-      // 軸承裡面
+      // Inside the bearing
       ctx.beginPath();
       ctx.arc(cx, cy, R * 0.272, 0, TAU);
       ctx.fillStyle = '#151311';
@@ -452,7 +452,7 @@ export default {
         ctx.lineWidth = R * 0.055;
         ctx.stroke();
       }
-      // 不會轉的中心蓋
+      // Center cap, which does not rotate
       const cr = R * 0.205;
       const cap = ctx.createLinearGradient(cx - cr, cy - cr, cx + cr, cy + cr);
       cap.addColorStop(0, '#d8d1c5');
@@ -492,12 +492,12 @@ export default {
 
     const draw = () => {
       const sp = Math.abs(omega) / OMAX;
-      const ext = Math.min(Math.abs(omega) / 60, TAU / 3); // 一格畫面裡轉過的角度
+      const ext = Math.min(Math.abs(omega) / 60, TAU / 3); // Angle turned during one frame
       const m = smoothstep(0.25, 0.62, ext / (TAU / 3));
       const K = clamp(Math.ceil(ext / 0.06), 1, 9);
       const dir = Math.sign(omega) || 1;
 
-      // 只重畫陀螺附近那一塊桌面
+      // Redraw only the desk area around the spinner
       if (full) {
         ctx.drawImage(desk, 0, 0, v.w, v.h);
         full = false;
@@ -511,7 +511,7 @@ export default {
         ctx.drawImage(desk, x0 * d, y0 * d, (x1 - x0) * d, (y1 - y0) * d, x0, y0, x1 - x0, y1 - y0);
       }
 
-      // 影子：慢的時候是葉片形，快的時候糊成圓
+      // Shadow: arm-shaped when slow, a blurred disc when fast
       const S = S0;
       const off = R * 0.05;
       if (m < 1) {
@@ -528,8 +528,8 @@ export default {
         ctx.globalAlpha = 1;
       }
 
-      // 動態模糊：在 buffer 裡把幾個角度的葉片加起來平均。
-      // 很快時再疊上桌燈 120Hz 閃爍造成的頻閃殘影（每 1/120 秒一張），排出會慢慢變形的花紋。
+      // Motion blur: average the arms at several angles in the buffer.
+      // At high speed, also overlay strobe afterimages from the desk lamp's 120 Hz flicker (one every 1/120 s), which form slowly shifting patterns.
       const strobe = reducedMotion ? 0 : 0.5 * smoothstep(0.35, 0.8, sp);
       const { Sz, sprite, buf, bg } = K === 1 && m === 0 ? hi : lo;
       bg.setTransform(1, 0, 0, 1, 0, 0);
@@ -547,7 +547,7 @@ export default {
       if (w > 0.001) for (let j = 0; j < K; j++) put(sprite, theta - (dir * ext * (j + 0.5)) / K, w);
       if (m > 0) put(lo.full, theta, m * (1 - strobe));
       if (strobe > 0) for (let j = 0; j < 6; j++) put(sprite, theta - (omega * j) / 120, (m * strobe) / 6);
-      // 固定的燈光（不跟著轉）
+      // Fixed lighting (does not rotate)
       bg.setTransform(1, 0, 0, 1, 0, 0);
       bg.globalAlpha = 1;
       bg.globalCompositeOperation = 'source-atop';
@@ -565,7 +565,7 @@ export default {
       bg.globalCompositeOperation = 'source-over';
       ctx.drawImage(buf, cx - S / 2, cy - S / 2, S, S);
 
-      // 到達最高速：一圈暖光往外擴
+      // Top speed reached: a ring of warm light expands outward
       if (maxFlash >= 0) {
         const k = maxFlash;
         ctx.beginPath();
@@ -579,10 +579,10 @@ export default {
       drawCenter(sp, reducedMotion ? 0 : glow);
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
-      // 手指按住不動：煞車
+      // Finger held still: brake
       let braking = 0;
       for (const pt of pointers.values()) {
         pt.still += dt;

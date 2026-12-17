@@ -1,13 +1,13 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, seeded, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 碎紙機：把旁邊的紙、信封、紙箱、色紙拖到碎紙口附近就會被吸進去，
-// 下面掉出細條或碎片堆在透明集屑桶裡。亂丟、丟歪也會被吸進去；點一下會自己跳進去。
+// Paper shredder: drag the nearby paper, envelope, cardboard or colored paper close to the slot and it gets sucked in;
+// thin strips or chips fall out below and pile up in the clear waste bin. Wild or off-target throws also get sucked in; a tap makes the item jump in on its own.
 
 const TOP = 76;
-const FILL = 0.8; // 全部碎完時桶子的平均填滿度（中間略高，剛好到頂）
+const FILL = 0.8; // average fill level of the bin once everything is shredded (slightly higher in the middle, just reaching the top)
 const TAU = Math.PI * 2;
 
-/* ---------- 自訂合成 ---------- */
+/* ---------- Custom sound synthesis ---------- */
 let live = 0;
 const AC = () => { const a = audioContext(); return a.state === 'running' ? a : null; };
 const take = (sec) => { if (live >= 14) return false; live++; setTimeout(() => live--, sec * 1000 + 60); return true; };
@@ -36,8 +36,8 @@ function grain(a, t, type, f, q, peak, dur) {
   s.stop(t + dur + 0.03);
 }
 
-/* ---------- 紙類 ---------- */
-// 尺寸以紙寬 P 為單位；kind 決定碎法：strip 長條、chip 厚碎塊、conf 小紙花
+/* ---------- Paper items ---------- */
+// Sizes are in units of the paper width P; kind sets how it shreds: strip = long strips, chip = thick chunks, conf = small confetti
 const ITEMS = [
   { id: 'lined', w: 1, h: 1.3, base: [241, 235, 222], cut: 'strip', speed: 0.55 },
   { id: 'grid', w: 0.96, h: 1.26, base: [236, 232, 222], cut: 'strip', speed: 0.55 },
@@ -57,7 +57,7 @@ function paintItem(g, it, P) {
   const y = -h / 2;
   const rng = seeded(it.seed);
   if (it.id === 'ball') {
-    // 揉成一團的紙球
+    // A crumpled paper ball
     g.beginPath();
     for (let i = 0; i <= 18; i++) {
       const a = (i / 18) * TAU;
@@ -140,7 +140,7 @@ function paintItem(g, it, P) {
     g.moveTo(x + w, y + h);
     g.lineTo(x + w * 0.62, y + h * 0.48);
     g.stroke();
-    // 郵票（只有色塊與齒孔）
+    // Stamp (only color blocks and perforations)
     const sx = x + w * 0.8;
     const sy = y + h * 0.1;
     const sw = w * 0.12;
@@ -164,7 +164,7 @@ function paintItem(g, it, P) {
     g.moveTo(x + w * 0.5, y);
     g.lineTo(x + w * 0.5, y + h);
     g.stroke();
-    // 瓦楞切面
+    // Corrugated cross-section
     g.fillStyle = 'rgba(80,52,26,0.5)';
     g.fillRect(x, y, w, 3);
     for (let k = 0; k < w; k += 5) {
@@ -188,37 +188,37 @@ function paintItem(g, it, P) {
 
 export default {
   id: 'paper-shred',
-  label: '碎紙機',
+  label: 'Paper shredder',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18V5h18v13" opacity=".6"/><rect x="7" y="18" width="34" height="9" rx="2.5"/><path d="M10 27v14a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V27" opacity=".45"/><path d="M17 27v8M22 27v11M27 27v7M32 27v10"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    let E = 300; // 碎紙機寬（px）
-    let P = 180; // 紙寬
+    let E = 300; // shredder width (px)
+    let P = 180; // paper width
     let slotX = 0;
-    let headY = 0; // 機頭頂
+    let headY = 0; // top of the shredder head
     let HH = 70;
     let BH = 260;
     let binTop = 0;
     let piles = [];
     let backdrop = null;
-    let pileC = null; // 桶裡碎屑（離屏）
+    let pileC = null; // shreds in the bin (offscreen)
     let pileG = null;
 
     const NC = 64;
-    const H = new Float32Array(NC); // 堆積高度（E 單位，自桶底往上）
+    const H = new Float32Array(NC); // pile height (in E units, measured up from the bin floor)
     const drawnH = new Float32Array(NC);
-    const landed = []; // 已落下的碎屑（重畫用）
+    const landed = []; // shreds that have landed (kept for redrawing)
 
     const items = shuffle(ITEMS).map((d, i) => ({ ...d, seed: i * 97 + 13, state: 'pile', x: 0, y: 0, rot: 0, sc: 0.78, pile: 0, z: i, tex: null }));
     const totalArea = items.reduce((s, it) => s + it.w * it.h * (it.id === 'ball' ? 0.8 : 1), 0);
     let parts = [];
     let curtain = null;
-    let feeding = []; // 排隊進碎紙口的
+    let feeding = []; // items queued to enter the slot
     let drag = null;
-    let motor = 0; // 馬達轉速 0..1
+    let motor = 0; // motor speed 0..1
     let load = 0;
     let doneTimer = 0;
     let finished = false;
@@ -226,7 +226,7 @@ export default {
     let removeHint = null;
     let time = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     const layout = () => {
       const ins = safeInsets();
       const bottom = v.h - Math.max(20, ins.bottom + 14);
@@ -245,7 +245,7 @@ export default {
       headY = bottom - BH - HH;
       binTop = headY + HH;
       P = E * 0.6;
-      // 兩疊紙的位置
+      // Positions of the two paper stacks
       if (portrait) {
         const y = (TOP + headY) / 2 + 4;
         piles = [{ x: v.w * 0.29, y }, { x: v.w * 0.71, y }];
@@ -288,13 +288,13 @@ export default {
       g.scale(dpr, dpr);
       const bw = E * 0.94;
       const bx = slotX - bw / 2;
-      // 桶子影子
+      // Bin shadow
       g.save();
       g.filter = `blur(${E * 0.05}px)`;
       g.fillStyle = 'rgba(0,0,0,0.5)';
       g.fillRect(bx + 6, binTop + BH - 4, bw - 12, E * 0.05);
       g.restore();
-      // 桶子後壁（透明壓克力看到的內側）
+      // Back wall of the bin (the inner side seen through the clear acrylic)
       g.beginPath();
       g.roundRect(bx, binTop - 2, bw, BH + 2, [0, 0, E * 0.03, E * 0.03]);
       const bg = g.createLinearGradient(0, binTop, 0, binTop + BH);
@@ -305,7 +305,7 @@ export default {
       backdrop = c;
     };
 
-    // 桶裡碎屑層：保存所有已落下的碎屑，轉向時整張重畫
+    // Shred layer in the bin: keeps every landed shred and redraws the whole layer on rotation
     const renderPile = () => {
       const dpr = v.dpr;
       const bw = E * 0.94;
@@ -321,12 +321,12 @@ export default {
     const colW = () => (E * 0.9) / NC; // px
     const colOf = (xu) => clamp(Math.floor(((xu + 0.45) / 0.9) * NC), 0, NC - 1);
 
-    // 把一片碎屑畫進桶子（x,y 是 E 單位、相對碎紙口與機頭底）
+    // Draw one shred into the bin (x, y are in E units, relative to the slot and the bottom of the head)
     const stamp = (p) => {
       const g = pileG;
       const bw = E * 0.94;
       const ox = bw / 2;
-      // 先把柱狀的底色補滿，碎屑底下才不會有空洞
+      // Fill the column's base color first so there are no holes under the shreds
       const cw = colW();
       for (let c = 0; c < NC; c++) {
         if (H[c] <= drawnH[c]) continue;
@@ -351,7 +351,7 @@ export default {
       removeHint = api.hint({ x: top.x, y: top.y, toX: slotX, toY: headY - 10 });
     };
 
-    /* ---------- 聲音：馬達與碎紙 ---------- */
+    /* ---------- Sound: motor and shredding ---------- */
     let snd = null;
     const startSound = () => {
       if (snd) return;
@@ -374,7 +374,7 @@ export default {
       o.connect(lp);
       o2.connect(g2).connect(lp);
       lp.connect(mg).connect(out);
-      // 碎紙：雜訊 → 帶通 → 以刀齒頻率振幅調變
+      // Shredding: noise → bandpass → amplitude modulation at the blade-tooth frequency
       const ns = a.createBufferSource();
       ns.buffer = white(a);
       ns.loop = true;
@@ -407,7 +407,7 @@ export default {
       snd = null;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     const hitItem = (p) => {
       const list = items.filter((it) => it.state === 'pile' || it.state === 'loose').sort((a, b) => b.z - a.z);
       for (const it of list) {
@@ -470,14 +470,14 @@ export default {
         const near = Math.abs(it.x - slotX) < E * 0.5 + 50 && it.y < binTop + BH;
         if (tap || near) suck(it);
         else if (Math.hypot(vx, vy) > 380) {
-          // 丟出去：會被碎紙機的吸力拉回來
+          // Thrown: the shredder's suction pulls it back
           it.state = 'fly';
           it.vx = vx;
           it.vy = vy;
           it.t = 0;
         } else {
           it.state = 'loose';
-          // 放到角落按鈕底下或畫面外就拉回來，才拿得到
+          // Pull it back if it is dropped under a corner button or off screen, so it stays reachable
           it.x = clamp(it.x, 36, v.w - 36);
           it.y = clamp(it.y, TOP + 30, v.h - 36);
           api.sfx.swish({ dur: 0.12, gain: 0.12, from: 900, to: 400 });
@@ -485,7 +485,7 @@ export default {
       },
     });
 
-    /* ---------- 碎屑 ---------- */
+    /* ---------- Shreds ---------- */
     function drawPart(g, p, alpha) {
       const L = p.len * E;
       const W = p.wid * E;
@@ -518,7 +518,7 @@ export default {
 
     const PALE = { lined: 'rgba(110,150,200,0.7)', grid: 'rgba(110,160,150,0.6)' };
     const emit = (it, n, vol, y0) => {
-      const area = it.w * P; // 寬度（px）
+      const area = it.w * P; // width (px)
       for (let i = 0; i < n; i++) {
         const xu = ((Math.random() - 0.5) * area * 0.94) / E;
         let p;
@@ -536,7 +536,7 @@ export default {
       }
     };
 
-    // 落到堆上：加高度並向兩側滑落
+    // Land on the pile: add height and slide down to both sides
     const land = (p) => {
       const c = colOf(p.x);
       const cw = 0.9 / NC;
@@ -562,12 +562,12 @@ export default {
       stamp(p);
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     let grainAcc = 0;
     let feedJolt = 0;
     const update = (dt) => {
       time += dt;
-      // 拖著的紙：放大一點、跟著速度微微傾斜
+      // Dragged paper: scale up a little and tilt slightly with its velocity
       for (const it of items) {
         if (it.state === 'drag') {
           it.sc = lerp(it.sc, 1, 1 - Math.exp(-dt * 12));
@@ -577,7 +577,7 @@ export default {
         } else if (it.state === 'loose') {
           it.sc = lerp(it.sc, it.rest, 1 - Math.exp(-dt * 10));
         } else if (it.state === 'fly') {
-          // 朝碎紙口加速、速度慢慢轉向
+          // Accelerate toward the slot while the velocity slowly turns
           it.t += dt;
           const tx = slotX - it.x;
           const ty = headY - (it.h * P) / 2 - it.y;
@@ -595,8 +595,8 @@ export default {
         }
       }
 
-      // 排隊與進紙
-      let topY = headY; // 上一張的頂端
+      // Queue and feed
+      let topY = headY; // top of the previous item
       let feedingNow = null;
       for (let i = 0; i < feeding.length; i++) {
         const it = feeding[i];
@@ -609,7 +609,7 @@ export default {
           it.fed = (it.fed ?? 0) + dy;
           it.y += dy;
           it.x = slotX + (reducedMotion ? 0 : rand(-0.6, 0.6));
-          // 依進紙量把體積分給碎屑
+          // Split the volume among the shreds by how much has been fed
           const vol = ((FILL * (BH / E) * 0.9 * (it.w * it.h * (it.id === 'ball' ? 0.8 : 1))) / totalArea) * (dy / hpx);
           if (it.cut === 'strip') {
             curtain ??= { it, L: 0, n: Math.round((it.w * P) / (E * 0.017)), seed: rand(0, 99), vol: 0 };
@@ -647,7 +647,7 @@ export default {
           }
           topY = it.y - hpx / 2;
         } else {
-          // 飛向碎紙口上方，接在前一張後面
+          // Fly to the space above the slot and line up behind the previous item
           it.t = Math.min(1, (it.t ?? 0) + dt / 0.28);
           const k = 1 - (1 - it.t) ** 3;
           const ty = Math.min(headY - hpx / 2 + 6, topY - hpx / 2 - 4);
@@ -672,7 +672,7 @@ export default {
         }
       }
 
-      // 馬達
+      // Motor
       const want = feeding.length || curtain ? 1 : 0;
       motor = lerp(motor, want, 1 - Math.exp(-dt * (want ? 9 : 2.5)));
       load = lerp(load, feedingNow ? (feedingNow.cut === 'chip' ? 1 : 0.6) : 0, 1 - Math.exp(-dt * 10));
@@ -689,7 +689,7 @@ export default {
         snd.lfo.frequency.setTargetAtTime(chip ? 19 : 27 + rand(-2, 2), t, 0.05);
         snd.sg.gain.setTargetAtTime(feedingNow ? (chip ? 0.55 : 0.4) : 0, t, 0.03);
       }
-      // 碎裂顆粒：數量多、大多很小聲
+      // Shredding grains: many of them, mostly very quiet
       if (feedingNow) {
         grainAcc += dt * (feedingNow.cut === 'chip' ? 26 : 34);
         const a = AC();
@@ -704,7 +704,7 @@ export default {
         if (Math.random() < dt * 8) api.haptic(3);
       }
 
-      // 碎屑落下
+      // Falling shreds
       const g = 3.4;
       for (const p of parts) {
         p.vy += g * dt;
@@ -722,10 +722,10 @@ export default {
         parts = parts.filter((p) => !p.done);
       }
 
-      // 全部碎完、碎屑落定
+      // Everything is shredded and the shreds have settled
       if (!finished && items.every((it) => it.state === 'gone') && !parts.length && !curtain && !feeding.length) {
         finished = true;
-        // 補滿最後的柱子，讓表面平整
+        // Fill the last columns so the surface is flat
         stamp({ col: [200, 190, 175], ghost: true });
         glow = 0.001;
         api.sfx.thud({ pitch: 1.4, gain: 0.25 });
@@ -734,7 +734,7 @@ export default {
       if (glow > 0) glow += dt;
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const itemTex = (it) => {
       const sc = v.dpr;
       const key = `${P}|${sc}`;
@@ -779,7 +779,7 @@ export default {
       const jx = sh ? rand(-sh, sh) : 0;
       ctx.save();
       ctx.translate(jx, 0);
-      // 機身
+      // Body
       ctx.beginPath();
       ctx.roundRect(x, y, E, HH, [E * 0.06, E * 0.06, E * 0.02, E * 0.02]);
       const gr = ctx.createLinearGradient(0, y, 0, y + HH);
@@ -791,14 +791,14 @@ export default {
       ctx.strokeStyle = 'rgba(255,240,220,0.1)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      // 碎紙口
+      // Slot
       const sw = E * 0.78;
       const sy = y + HH * 0.16;
       ctx.beginPath();
       ctx.roundRect(slotX - sw / 2, sy - 3, sw, 7, 3.5);
       ctx.fillStyle = '#0b0a09';
       ctx.fill();
-      // 刀輪的微光（轉動時閃動）
+      // Faint glint of the cutter wheels (flickers while they turn)
       ctx.save();
       ctx.beginPath();
       ctx.rect(slotX - sw / 2 + 3, sy - 1, sw - 6, 4);
@@ -810,10 +810,10 @@ export default {
       ctx.restore();
       ctx.fillStyle = 'rgba(255,240,220,0.12)';
       ctx.fillRect(slotX - sw / 2, sy + 4.5, sw, 1);
-      // 機身下緣的出紙口
+      // Paper exit along the bottom edge of the body
       ctx.fillStyle = '#0f0e0d';
       ctx.fillRect(slotX - sw / 2, y + HH - 4, sw, 4);
-      // 指示燈
+      // Indicator light
       ctx.beginPath();
       ctx.arc(x + E * 0.09, y + HH * 0.56, Math.max(2.5, E * 0.012), 0, TAU);
       ctx.fillStyle = motor > 0.2 ? `rgba(168,195,160,${0.5 + 0.5 * motor})` : 'rgba(120,110,100,0.5)';
@@ -825,7 +825,7 @@ export default {
         ctx.fillStyle = lg;
         ctx.fillRect(x, y, E * 0.2, HH);
       }
-      // 側邊的通風條紋
+      // Vent stripes on the side
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       for (let k = 0; k < 4; k++) ctx.fillRect(x + E * 0.78 + k * E * 0.035, y + HH * 0.45, E * 0.015, HH * 0.32);
       ctx.restore();
@@ -851,7 +851,7 @@ export default {
         ctx.strokeStyle = rgb(it.base, i % 2 ? 0.92 : 1.02);
         ctx.stroke();
         if (PALE[it.id]) {
-          // 紙上的格線變成條上的小刻痕，跟著紙往下走
+          // Lines on the paper become small ticks on the strips and move down with the paper
           const gap = it.id === 'lined' ? it.h * P * 0.065 : (it.w * P) / 12;
           ctx.strokeStyle = PALE[it.id];
           ctx.lineWidth = 1;
@@ -880,7 +880,7 @@ export default {
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.clip();
-      // 壓克力的反光帶
+      // Reflection band on the acrylic
       const gr = ctx.createLinearGradient(bx, binTop, bx + bw, binTop + BH);
       gr.addColorStop(0, 'rgba(255,255,255,0)');
       gr.addColorStop(0.18, 'rgba(255,255,255,0.1)');
@@ -890,7 +890,7 @@ export default {
       gr.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = gr;
       ctx.fillRect(bx, binTop, bw, BH);
-      // 兩側的厚度亮邊
+      // Bright edges on both sides that show the thickness
       ctx.fillStyle = 'rgba(230,240,245,0.12)';
       ctx.fillRect(bx, binTop, 4, BH);
       ctx.fillRect(bx + bw - 4, binTop, 4, BH);
@@ -907,7 +907,7 @@ export default {
       ctx.drawImage(backdrop, 0, 0, v.w, v.h);
       const bw = E * 0.94;
       ctx.drawImage(pileC, slotX - bw / 2, binTop, bw, BH);
-      // 飛行中的碎屑
+      // Shreds in flight
       for (const p of parts) {
         ctx.save();
         ctx.translate(slotX + p.x * E, binTop + p.y * E);
@@ -917,10 +917,10 @@ export default {
       }
       drawCurtain();
       drawBinFront();
-      // 桌上的紙（依 z 順序）
+      // Paper on the table (in z order)
       const desk = items.filter((it) => it.state === 'pile' || it.state === 'loose').sort((a, b) => a.z - b.z);
       for (const it of desk) drawItem(it);
-      // 進紙中、排隊中的紙在機頭後面被吃進去
+      // Paper being fed or waiting in the queue goes in behind the shredder head
       drawHead();
       for (const it of feeding) if (it.state === 'feed' || it.state === 'queue') drawItem(it, headY + HH * 0.16);
       for (const it of feeding) if (it.state === 'suck') drawItem(it, it.t > 0.7 ? headY + HH * 0.16 : null);

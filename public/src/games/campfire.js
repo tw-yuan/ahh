@@ -1,13 +1,13 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, seeded, audioContext, audioOut } from '../kit.js';
 
-// 看火放空：夜裡的一小堆營火。把柴丟進去（點一下或拖曳），往上滑吹氣，戳火會噴出火星。
-// 五根柴都加進去、火燒到最旺，接著慢慢變成溫暖的餘燼，就完成。
+// Fire gazing: a small campfire at night. Toss logs in (tap or drag), swipe up to blow on it, and poke the fire to send up sparks.
+// Once all five logs are in, the fire burns at its peak, then slowly fades to warm embers, and you're done.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const PILE = 5;
-const PEAK_HOLD = 5.5; // 最旺維持幾秒
-const DECLINE = 11; // 從最旺退成餘燼幾秒
+const PEAK_HOLD = 5.5; // Seconds the peak lasts
+const DECLINE = 11; // Seconds to fade from the peak to embers
 
 const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -29,7 +29,7 @@ function whiteBuffer(ac) {
   return b;
 }
 
-// 營火聲（Farnell 三層）：劈啪、嘶嘶、低頻轟聲
+// Campfire sound (Farnell's three layers): crackle, hiss, low roar
 function fireSound() {
   const ac = audioContext();
   const out = audioOut();
@@ -62,18 +62,18 @@ function fireSound() {
   };
   const master = gain(0);
   master.connect(out);
-  // 低頻轟聲：30Hz 帶通 → 放大削波 → 25Hz 高通；再疊一層小喇叭聽得到的低沉氣流
+  // Low roar: 30Hz bandpass → boost and clip → 25Hz highpass; plus a deep airflow layer that small speakers can play
   const roar = gain(0);
   const s1 = src();
   s1.connect(filt('bandpass', 30, 1.2)).connect(gain(24)).connect(shaper(Math.tanh)).connect(filt('highpass', 25)).connect(roar);
   s1.connect(filt('lowpass', 320, 0.6)).connect(gain(0.35)).connect(roar);
   roar.connect(master);
-  // 嘶嘶：1kHz 高通，用 1Hz 低通雜訊的平方調變
+  // Hiss: 1kHz highpass, modulated by the square of 1Hz lowpassed noise
   const hissVca = gain(0);
   const hiss = gain(0);
   src().connect(filt('highpass', 1000)).connect(hissVca).connect(hiss).connect(master);
   src().connect(filt('lowpass', 1, 0.5)).connect(gain(110)).connect(shaper((x) => x * x)).connect(hissVca.gain);
-  // 劈啪：一顆顆排程
+  // Crackle: schedule each pop separately
   const crack = gain(1.3);
   crack.connect(master);
   const curves = Array.from({ length: 6 }, (_, k) => {
@@ -130,19 +130,19 @@ function fireSound() {
 
 export default {
   id: 'campfire',
-  label: '看火放空',
+  label: 'Campfire',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7c3 6 10 10 10 19a10 10 0 0 1-20 0c0-5 3-8 5-10 0 4 2 6 4 6 0-6-1-10 1-15z"/><path d="M24 34c-2-2-2-5 0-8 2 3 2 6 0 8z" opacity=".5"/><path d="M8 42l32-6M8 36l32 6" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const bottomPad = 18 + safeInsets().bottom;
     const seed = (Math.random() * 2 ** 31) | 0;
-    const bg = makeCanvas(stage); // 夜空、樹影、地面、後排石頭
-    const heat = makeCanvas(stage); // 熱氣扭曲：只放平移過的背景條，自己一層才不會跟火光的疊加打架
+    const bg = makeCanvas(stage); // Night sky, tree silhouettes, ground, back row of stones
+    const heat = makeCanvas(stage); // Heat shimmer: holds only shifted strips of the background; a separate layer keeps it from conflicting with the additive firelight
     heat.canvas.style.pointerEvents = 'none';
-    const v = makeCanvas(stage); // 火、柴、火星；接收指標
+    const v = makeCanvas(stage); // Fire, logs, sparks; receives pointer events
     const { ctx } = v;
 
-    // 低解析的火焰畫布，放大後自然柔和
+    // Low-res flame canvas, which looks naturally soft when scaled up
     const flame = document.createElement('canvas');
     const fctx = flame.getContext('2d');
     const FS = 0.5;
@@ -154,12 +154,12 @@ export default {
     const smokeSp = sprite(64, [128, 120, 112], [[0, 0.45], [0.55, 0.16], [1, 0]]);
     const glowSp = sprite(64, [255, 150, 70], [[0, 0.7], [0.5, 0.2], [1, 0]]);
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     let cx = 0;
     let fy = 0;
     let F = 100;
     let hy = 0;
-    let HF = 400; // 火焰最高可以到多高
+    let HF = 400; // Maximum flame height
     let pileX = 0;
     let pileY = 0;
     let pr = 10;
@@ -190,7 +190,7 @@ export default {
       }
       g.closePath();
     };
-    // 石頭：lit=false 是月光下的冷灰，lit=true 是面向火的那一側的暖光
+    // Stones: lit=false is cool gray in moonlight; lit=true is warm light on the side facing the fire
     const drawStones = (g, list, lit, ox, oy) => {
       g.save();
       g.translate(-ox, -oy);
@@ -229,7 +229,7 @@ export default {
       hy = fy - F * (wide ? 1.7 : 2.3);
       HF = Math.min(F * 4.2, fy - 24);
       pr = F * 0.17;
-      // 柴堆放在火的左邊；放不下就放到火的左下方
+      // The log pile sits to the left of the fire; if there is no room, it goes to the lower left
       const maxX = cx - F * 1.4 - pr * 3.9;
       if (maxX - pr * 3.1 > 16) {
         pileX = Math.max(16 + pr * 3.1, maxX - F * 0.3);
@@ -238,7 +238,7 @@ export default {
         pileX = cx - F * 0.75;
         pileY = Math.min(fy + F * 1.45, v.h - bottomPad - 6);
       }
-      // 石圈
+      // Stone ring
       const rng = seeded(seed);
       const rx = F * 1.2;
       const ry = F * 0.42;
@@ -289,7 +289,7 @@ export default {
         g.arc(rng() * W, rng() * hy * 0.95, 0.4 + rng() * 0.9, 0, TAU);
         g.fill();
       }
-      // 遠山與樹影
+      // Distant hills and tree silhouettes
       g.fillStyle = '#121212';
       g.beginPath();
       g.moveTo(0, hy);
@@ -317,7 +317,7 @@ export default {
         }
         x += tw * (0.55 + rng() * 0.7) + (rng() < 0.15 ? F * 0.8 : 0);
       }
-      // 地面
+      // Ground
       const gr = g.createLinearGradient(0, hy, 0, H);
       gr.addColorStop(0, '#191613');
       gr.addColorStop(1, '#100e0c');
@@ -328,7 +328,7 @@ export default {
         g.fillStyle = rng() < 0.5 ? 'rgba(0,0,0,0.25)' : 'rgba(120,104,88,0.08)';
         g.fillRect(rng() * W, yy, 1 + rng() * 2, 1 + rng());
       }
-      // 火堆底下的灰燼與焦土
+      // Ash and scorched earth under the fire
       g.save();
       g.translate(cx, fy + F * 0.05);
       g.scale(1, 0.36);
@@ -342,8 +342,8 @@ export default {
       drawStones(g, back, false, 0, 0);
     };
 
-    /* ---------- 柴 ---------- */
-    // 柴的側面：樹皮、焦黑程度、發紅的裂縫、端面年輪
+    /* ---------- Logs ---------- */
+    // Side of a log: bark, charring, glowing cracks, growth rings on the end
     const drawLog = (L, glowK, flick) => {
       const { x, y, ang, len, rad, char } = L;
       ctx.save();
@@ -362,7 +362,7 @@ export default {
       ctx.save();
       ctx.clip();
       ctx.lineCap = 'round';
-      // 樹皮紋
+      // Bark texture
       ctx.strokeStyle = `rgba(20,12,6,${0.35 + char * 0.3})`;
       ctx.lineWidth = Math.max(1, rad * 0.12);
       for (const ln of L.lines) {
@@ -371,7 +371,7 @@ export default {
         ctx.lineTo(-hl + ln[2] * len, ln[3] * rad);
         ctx.stroke();
       }
-      // 燒紅的裂縫
+      // Glowing red cracks
       if (glowK > 0.01) {
         ctx.globalCompositeOperation = 'lighter';
         for (const ln of L.lines) {
@@ -386,7 +386,7 @@ export default {
         ctx.globalCompositeOperation = 'source-over';
       }
       ctx.restore();
-      // 端面
+      // End face
       ctx.beginPath();
       ctx.ellipse(hl - rad * 0.15, 0, rad * 0.42, rad * 0.95, 0, 0, TAU);
       const end = ctx.createRadialGradient(hl - rad * 0.15, 0, 0, hl - rad * 0.15, 0, rad);
@@ -405,7 +405,7 @@ export default {
       return [a, rand(-0.8, 0.8), a + rand(0.08, 0.2), rand(-0.8, 0.8), rand(3, 9), rand(0, TAU)];
     });
 
-    // 火裡的柴：位置相對於火堆中心，單位是 F
+    // Logs in the fire: positions relative to the center of the fire, in units of F
     const SLOTS = [
       { dx: -0.08, dy: 0.02, ang: 0.3, len: 1.15, rad: 0.095 },
       { dx: 0.08, dy: 0.04, ang: -0.27, len: 1.1, rad: 0.09 },
@@ -432,7 +432,7 @@ export default {
 
     let pile = PILE;
     const pileLog = (i) => {
-      // 3 根在下、2 根在上（端面朝外的金字塔）
+      // 3 on the bottom, 2 on top (a pyramid with the ends facing out)
       const row = i < 3 ? 0 : 1;
       const col = i < 3 ? i - 1 : i - 3.5;
       return { x: pileX + col * pr * 2.05, y: pileY - pr - row * pr * 1.8 };
@@ -440,7 +440,7 @@ export default {
     const drawPile = () => {
       for (let i = 0; i < pile; i++) {
         const { x, y } = pileLog(i);
-        // 柴身往右上延伸，看得出是圓木
+        // The log extends toward the upper right so it reads as a round log
         ctx.save();
         ctx.translate(x, y);
         ctx.beginPath();
@@ -476,11 +476,11 @@ export default {
       }
     };
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
     let added = 0;
     let phase = 'build';
     let phaseT = 0;
-    let I = 0.22; // 火勢 0–1
+    let I = 0.22; // Fire strength 0–1
     let boost = 0;
     let wind = 0;
     let light = 0.3;
@@ -537,7 +537,7 @@ export default {
       }
     };
 
-    // 柴飛進火裡：拋物線，落地時轉成火裡的角度
+    // Log flying into the fire: a parabola, turning to its in-fire angle on landing
     const throwLog = (x, y, ang) => {
       const s = SLOTS[Math.min(SLOTS.length - 1, fireLogs.length + flying.length)];
       const p = slotPos(s, 0);
@@ -573,9 +573,9 @@ export default {
       return false;
     };
 
-    /* ---------- 指標 ---------- */
+    /* ---------- Pointer ---------- */
     let gest = null;
-    let stick = null; // 撥火棍 { x, y, heat }
+    let stick = null; // Poker { x, y, heat }
     let stickHeat = 0;
     const offPointer = onPointer(v.canvas, {
       down(p, e) {
@@ -620,7 +620,7 @@ export default {
           stick = null;
           if (Math.random() < 0.5) streaks.push({ x: p.x, y: p.y, vx: gest.vx * 0.3, vy: gest.vy * 0.3, t: 0, life: 0.5 });
         }
-        // 快速往上滑 = 吹氣
+        // A fast upward swipe = blowing
         if (gest.vy < -700 && e.timeStamp - gest.lastGust > 380) {
           gest.lastGust = e.timeStamp;
           gust(clamp(-gest.vy / 1800, 0.5, 1.2), clamp(gest.vx / 1500, -1, 1));
@@ -632,7 +632,7 @@ export default {
         gest = null;
         stick = null;
         if (g.kind === 'carry') {
-          // 放哪裡都會滾進火裡
+          // Wherever it is dropped, it rolls into the fire
           throwLog(carried.x, carried.y, carried.ang);
           carried = null;
           return;
@@ -651,10 +651,10 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const stopLoop = loop((dt) => {
       time += dt;
-      // 火勢
+      // Fire strength
       phaseT += dt;
       let base;
       let sink = 0;
@@ -684,7 +684,7 @@ export default {
       for (const L of fireLogs) L.char = Math.min(1, L.char + dt * (0.015 + 0.05 * I + (phase === 'decline' ? 0.08 : 0)));
       stickHeat = stick && inFire(stick.x, stick.y) ? Math.min(1, stickHeat + dt * 0.8) : Math.max(0, stickHeat - dt * 0.15);
 
-      // 聲音
+      // Sound
       snd.set(clamp(I, 0, 1));
       crackBoost *= Math.exp(-dt / 0.45);
       if (snd.ac.state === 'running') {
@@ -694,7 +694,7 @@ export default {
         while (n-- > 0) snd.pop(Math.random() ** 2.4 * (0.5 + 0.5 * I), now + Math.random() * dt);
       }
 
-      // 火焰粒子
+      // Flame particles
       const spread = F * lerp(0.62, 0.38, sink);
       const rate = (25 + 230 * I) * dt;
       let n = Math.floor(rate) + (Math.random() < rate % 1 ? 1 : 0);
@@ -717,7 +717,7 @@ export default {
       fctx.globalCompositeOperation = 'source-over';
       fctx.clearRect(0, 0, flame.width, flame.height);
       fctx.globalCompositeOperation = 'lighter';
-      // 炭床的底光
+      // Base glow of the coal bed
       const bgw = F * 1.6 * (0.6 + 0.5 * I) * FS;
       fctx.globalAlpha = clamp(0.2 + 0.3 * light, 0, 1);
       fctx.drawImage(glowSp, (cx - fl) * FS - bgw, (fy - F * 0.15 - ft) * FS - bgw * 0.45, bgw * 2, bgw * 0.9);
@@ -727,14 +727,14 @@ export default {
         p.t += dt;
         const q = p.t / p.life;
         if (q >= 1) { parts.splice(i, 1); continue; }
-        // 浮力往上、往中間聚成火舌，再加一點擾動與風
+        // Buoyancy pulls particles up and toward the middle into tongues of flame, plus a little turbulence and wind
         p.vy -= lift * dt;
         p.vx += (Math.sin(time * 7 + p.ph + p.y * 0.04) * F * 2.2 - (p.x - cx) * 3.2 + wind * F * 6) * dt;
         p.vx *= Math.exp(-dt * 2.5);
         p.vy *= Math.exp(-dt * 1.2);
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        // 底部偏黃、中段橘、尾端紅：疊加起來中心才會亮，不會整團白掉
+        // Yellowish at the base, orange in the middle, red at the tail: when blended additively, the center gets bright without the whole flame turning white
         const s = p.s * (1 - q * 0.7) * FS;
         const sp = q < 0.16 ? 0 : q < 0.5 ? 1 : 2;
         fctx.globalAlpha = (q < 0.16 ? 0.17 : q < 0.5 ? 0.27 : 0.42 * (1 - q) / 0.5) * (q < 0.08 ? q / 0.08 : 1);
@@ -742,7 +742,7 @@ export default {
       }
       fctx.globalAlpha = 1;
 
-      // 火星
+      // Sparks
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
         s.t += dt;
@@ -756,15 +756,15 @@ export default {
         s.x += s.vx * dt;
         s.y += s.vy * dt;
       }
-      // 自然冒出的火星
+      // Sparks that rise on their own
       if (Math.random() < dt * (1.5 + 6 * I)) burstSparks(cx + rand(-F * 0.3, F * 0.3), fy - F * 0.4, 1, 0.6 + I * 0.5);
-      // 煙
+      // Smoke
       if (Math.random() < dt * (2 + 3 * (phase === 'decline' || phase === 'embers' ? 1 : 0.3))) smokes.push({ x: cx + rand(-F * 0.15, F * 0.15), y: fy - F * 0.3 - HF * 0.55 * Math.min(1, I), t: 0, life: rand(2.4, 3.6), r: F * rand(0.1, 0.18), vx: rand(-6, 6) });
       while (smokes.length > 30) smokes.shift();
 
-      /* 畫 */
+      /* Draw */
       v.clear();
-      // 熱氣扭曲：火焰上方的背景微微晃
+      // Heat shimmer: the background above the flames wobbles slightly
       const hc = heat.ctx;
       hc.setTransform(1, 0, 0, 1, 0, 0);
       if (heatBox) hc.clearRect(heatBox[0], heatBox[1], heatBox[2], heatBox[3]);
@@ -784,7 +784,7 @@ export default {
           if (off) hc.drawImage(bg.canvas, sx0, y, sw, sh, sx0 + off, y, sw, sh);
         }
       }
-      // 地上的火光
+      // Firelight on the ground
       ctx.globalCompositeOperation = 'lighter';
       ctx.save();
       ctx.translate(cx, fy);
@@ -806,7 +806,7 @@ export default {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
 
-      // 炭床：一小塊一小塊的炭，餘燼階段越來越紅
+      // Coal bed: small chunks of coal that grow redder during the ember stage
       const coalK = clamp(0.25 + sink * 0.9 + I * 0.2, 0, 1);
       for (const c of coals) {
         const x = cx + c.x * F;
@@ -822,16 +822,16 @@ export default {
         ctx.ellipse(x, y - r * 0.1, r * 0.65, r * 0.36, c.a, 0, TAU);
         ctx.fill();
       }
-      // 火裡的柴
+      // Logs in the fire
       const fk = time * 1.6;
       for (const L of fireLogs) {
         const p = slotPos(L, sink);
         drawLog({ ...L, ...p }, clamp((L.char - 0.15) * 1.4, 0, 1) * clamp(0.4 + I * 0.8 + sink * 0.6, 0, 1), fk);
       }
-      // 火焰
+      // Flames
       ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(flame, fl, ft, flame.width / FS, flame.height / FS);
-      // 餘燼階段：炭床一明一暗地呼吸
+      // Ember stage: the coal bed brightens and dims like breathing
       if (sink > 0.2) {
         const a = (sink - 0.2) * (0.55 + 0.25 * Math.sin(time * 1.7));
         ctx.save();
@@ -847,7 +847,7 @@ export default {
       }
       ctx.globalCompositeOperation = 'source-over';
 
-      // 前排石頭
+      // Front row of stones
       ctx.drawImage(frontU, ring.x, ring.y, ring.w, ring.h);
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = clamp(light * 0.9, 0, 1);
@@ -855,7 +855,7 @@ export default {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
 
-      // 柴堆（受一點火光）
+      // Log pile (lit a little by the fire)
       drawPile();
       if (pile) {
         ctx.globalCompositeOperation = 'lighter';
@@ -867,7 +867,7 @@ export default {
         ctx.globalCompositeOperation = 'source-over';
       }
 
-      // 煙
+      // Smoke
       for (let i = smokes.length - 1; i >= 0; i--) {
         const s = smokes[i];
         s.t += dt;
@@ -881,7 +881,7 @@ export default {
       }
       ctx.globalAlpha = 1;
 
-      // 火星
+      // Sparks
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       for (const s of sparks) {
@@ -896,7 +896,7 @@ export default {
       }
       ctx.globalCompositeOperation = 'source-over';
 
-      // 飛進火裡的柴
+      // Logs flying into the fire
       for (let i = flying.length - 1; i >= 0; i--) {
         const f = flying[i];
         f.t += dt;
@@ -910,7 +910,7 @@ export default {
           landLog(f);
         }
       }
-      // 拿在手上的柴
+      // Log held in the hand
       if (carried) {
         ctx.globalAlpha = 0.35;
         ctx.fillStyle = '#000';
@@ -920,7 +920,7 @@ export default {
         ctx.globalAlpha = 1;
         drawLog(carried, 0, 0);
       }
-      // 撥火棍：從畫面下緣伸過來
+      // Poker: reaches in from the bottom edge of the screen
       if (stick) {
         const ox = stick.x > cx ? v.w + F * 0.2 : -F * 0.2;
         const oy = v.h + F * 0.3;
@@ -942,7 +942,7 @@ export default {
         wood.addColorStop(1, '#3e2a1a');
         ctx.fillStyle = wood;
         ctx.fill();
-        // 燒黑的尖端，戳久了會發紅
+        // Charred tip, which glows red after poking for a while
         const tl = F * 0.35;
         ctx.strokeStyle = '#140d08';
         ctx.lineWidth = w0 * 2;
@@ -960,7 +960,7 @@ export default {
           ctx.globalCompositeOperation = 'source-over';
         }
       }
-      // 吹氣的氣流線
+      // Airflow lines from blowing
       ctx.lineCap = 'round';
       for (let i = streaks.length - 1; i >= 0; i--) {
         const s = streaks[i];

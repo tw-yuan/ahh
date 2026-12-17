@@ -1,13 +1,13 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, seeded, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 雨打窗：夜晚的窗邊，按住雲就下雨，拖著雲移到不同東西上面，雨打在上面各有各的聲音。
-// 玻璃上的水珠會越聚越大、順著窗流下來。把水桶接滿就完成。
-// 亂玩：按哪裡雲就飄過去；用力甩雲會打一聲悶雷。
+// Rain on the window: a window at night. Hold the cloud to make it rain and drag it over different objects; rain sounds different on each one.
+// Drops on the glass merge into bigger drops and run down the window. Filling the bucket finishes the game.
+// Free play: the cloud drifts to wherever you press; shaking the cloud hard sets off a rumble of thunder.
 
 const TOP = 76;
 const BOTTOM = 28;
-const RATE = 110; // 每秒雨滴數
-const FILL = 1 / 340; // 每滴進桶的水位
+const RATE = 110; // raindrops per second
+const FILL = 1 / 340; // water level each drop adds to the bucket
 const MAX_BEADS = 170;
 
 let noiseBuf = null;
@@ -21,7 +21,7 @@ const getNoise = (ac) => {
 
 export default {
   id: 'rain-window',
-  label: '雨打窗',
+  label: 'Rain on the window',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 20a7 7 0 0 1 1-13.9A9 9 0 0 1 32 8a6 6 0 0 1 2 12z"/><path d="M16 26l-2 5M24 26l-2 5M32 26l-2 5" opacity=".6"/><path d="M12 44v-6h10v6M12 41h10" opacity=".45"/><path d="M30 38l1.5 6h7l1.5-6z"/></svg>`,
 
   mount(stage, api) {
@@ -33,7 +33,7 @@ export default {
     let baseY = 0;
     let horizonY = 0;
     const cloud = { x: 0, y: 0, w: 160, h: 66, tx: 0, ty: 0, minY: 0, maxY: 0, vx: 0, squash: 0, sprite: null };
-    let win = null; // 窗戶：外框、玻璃
+    let win = null; // window: frame and glass
     let umb = null;
     let pud = null;
     let plant = null;
@@ -48,7 +48,7 @@ export default {
     let ripples = [];
     let beads = [];
     let level = 0;
-    let rain = 0; // 雨勢 0–1
+    let rain = 0; // rain intensity 0–1
     let holding = 0;
     const grabs = new Map();
     let flash = 0;
@@ -66,11 +66,11 @@ export default {
     let time = 0;
     let dirty = true;
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     const pan = (x) => clamp((x / v.w) * 2 - 1, -1, 1) * 0.6;
-    // 開一個短聲音：檢查狀態、限流、限同時發聲數
+    // Start a short sound: check the state, limit the rate and cap the number of simultaneous voices
     const voice = (x, dur, force = false) => {
       if (ac.state !== 'running') return null;
       const now = ac.currentTime;
@@ -112,7 +112,7 @@ export default {
       o.start(t);
       o.stop(t + attack + dur + 0.03);
     };
-    // 氣泡：f0 ≈ 3/r，音高往上滑
+    // Bubble: f0 ≈ 3/r, pitch slides up
     const bubble = (vo, f0, g) => tone(vo, f0, f0 * rand(1.12, 1.3), g, 0.01, 0.08);
 
     const sounds = {
@@ -148,13 +148,13 @@ export default {
         const vo = voice(x, 0.2);
         if (!vo) return;
         if (rim || level < 0.06) {
-          // 空桶：金屬底的叮
+          // Empty bucket: a ding from the metal bottom
           const f = rand(2100, 2500);
           [1, 1.58, 2.31].forEach((r, i) => tone(vo, f * r, f * r, [0.09, 0.05, 0.03][i], 0.001, 160 / (f * r)));
           burst(vo, 'highpass', 4000, 0.7, 0.08, 0.004);
           return;
         }
-        // 桶裡的空氣柱：f ≈ c / 4L，水越滿音越高
+        // Air column in the bucket: f ≈ c / 4L; the fuller it is, the higher the pitch
         const L = (1 - level) * 0.28 + 0.025;
         const fa = clamp(343 / (4 * L), 250, 3400);
         burst(vo, 'bandpass', fa, 12, rand(0.25, 0.4), 0.05);
@@ -184,7 +184,7 @@ export default {
       api.haptic([20, 40, 30]);
     };
 
-    /* ---------- 版面與背景 ---------- */
+    /* ---------- Layout and background ---------- */
 
     const layout = () => {
       const W = v.w;
@@ -199,7 +199,7 @@ export default {
       cloud.maxY = cloud.minY + (portrait ? 0.9 * u : 0.22 * u);
       const objTop = baseY - 1.45 * u;
 
-      // 窗戶
+      // Window
       let ww;
       let wh;
       let wy;
@@ -271,7 +271,7 @@ export default {
       dirty = true;
     };
 
-    // 窗裡溫暖的房間（低解析度再放大，像隔著濕玻璃看出去）
+    // Warm room behind the window (drawn at low resolution and scaled up, like looking through wet glass)
     const renderRoom = () => {
       const { gw, gh } = win;
       const k = 0.3;
@@ -287,7 +287,7 @@ export default {
       base.addColorStop(1, '#3a2418');
       g.fillStyle = base;
       g.fillRect(0, 0, gw, gh);
-      // 窗簾
+      // Curtains
       for (const side of [0, 1]) {
         const cw = gw * 0.2;
         const x0 = side ? gw - cw : 0;
@@ -296,7 +296,7 @@ export default {
         g.fillStyle = cg;
         g.fillRect(x0, 0, cw, gh);
       }
-      // 檯燈
+      // Desk lamp
       const lx = gw * 0.36;
       const ly = gh * 0.56;
       const lg = g.createRadialGradient(lx, ly, 0, lx, ly, gw * 0.28);
@@ -314,7 +314,7 @@ export default {
       g.closePath();
       g.fill();
       g.fillRect(lx - 2, ly, 4, gh * 0.3);
-      // 盆栽的剪影
+      // Silhouette of a potted plant
       g.fillStyle = 'rgba(40,24,16,0.75)';
       const px = gw * 0.68;
       const py = gh * 0.86;
@@ -325,7 +325,7 @@ export default {
         g.fill();
       }
       g.fillRect(px - gw * 0.05, py - gh * 0.04, gw * 0.1, gh * 0.2);
-      // 散景
+      // Bokeh
       const rnd = seeded(seed + 5);
       for (let i = 0; i < 7; i++) {
         g.beginPath();
@@ -345,7 +345,7 @@ export default {
       c.height = Math.ceil(H * dpr);
       const g = c.getContext('2d');
       g.scale(dpr, dpr);
-      // 牆：深色木板
+      // Wall: dark wood paneling
       g.fillStyle = '#211e1c';
       g.fillRect(0, 0, W, horizonY);
       const bh = clamp(0.2 * u, 14, 28);
@@ -357,7 +357,7 @@ export default {
         g.fillStyle = gr;
         g.fillRect(0, y - bh, W, bh);
       }
-      // 窗光灑在牆上
+      // Window light falling on the wall
       const cx = win.x + win.w / 2;
       const cy = win.y + win.h / 2;
       const spill = g.createRadialGradient(cx, cy, Math.min(win.w, win.h) * 0.3, cx, cy, Math.max(win.w, win.h) * 1.1);
@@ -365,7 +365,7 @@ export default {
       spill.addColorStop(1, 'rgba(240,170,100,0)');
       g.fillStyle = spill;
       g.fillRect(0, 0, W, horizonY);
-      // 地面：濕的石板
+      // Ground: wet flagstones
       const gr = g.createLinearGradient(0, horizonY, 0, H);
       gr.addColorStop(0, '#1b1a19');
       gr.addColorStop(1, '#121110');
@@ -381,7 +381,7 @@ export default {
         g.lineTo(W, y);
         g.stroke();
       }
-      // 地上的窗光倒影
+      // Reflection of the window light on the ground
       g.save();
       g.translate(cx, horizonY);
       g.scale((win.w * 0.5) / 100, ((H - horizonY) * 0.95) / 100);
@@ -391,7 +391,7 @@ export default {
       g.fillStyle = ref;
       g.fillRect(-100, 0, 200, 100);
       g.restore();
-      // 窗框與窗台
+      // Window frame and sill
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.5)';
       g.shadowBlur = 18;
@@ -419,7 +419,7 @@ export default {
       g.fillRect(win.x - sillH, win.y + win.h, win.w + sillH * 2, 1.5);
       g.fillStyle = 'rgba(0,0,0,0.4)';
       g.fillRect(win.x - sillH, win.y + win.h + sillH, win.w + sillH * 2, 3);
-      // 水窪：反射窗光
+      // Puddle: reflects the window light
       g.save();
       g.beginPath();
       g.ellipse(pud.x, pud.y, pud.rx, pud.ry, 0, 0, Math.PI * 2);
@@ -447,7 +447,7 @@ export default {
       g.strokeStyle = 'rgba(255,230,200,0.12)';
       g.lineWidth = 1;
       g.stroke();
-      // 物件的影子
+      // Object shadows
       for (const [x, rx] of [[umb.hx, 0.4 * u], [plant.x, 0.36 * u], [bucket.x, 0.4 * u]]) {
         g.save();
         g.translate(x, baseY);
@@ -498,7 +498,7 @@ export default {
         g.arc(x, y, r, 0, Math.PI * 2);
         g.fill();
       }
-      // 上緣被月光打亮、底部暗而平
+      // Top edge lit by the moon, bottom dark and flat
       g.globalCompositeOperation = 'source-atop';
       const lt = g.createLinearGradient(0, -0.4 * w, 0, 0.34 * w);
       lt.addColorStop(0, 'rgba(205,198,186,0.55)');
@@ -523,7 +523,7 @@ export default {
     const offResize = v.onResize(layout);
     removeHint = api.hint({ x: cloud.x, y: cloud.y, toX: bucket.x, toY: cloud.y });
 
-    /* ---------- 雨滴落點 ---------- */
+    /* ---------- Where raindrops land ---------- */
 
     const inLeaf = (lf, x, y) => {
       const a = lf.a + lf.da;
@@ -554,8 +554,8 @@ export default {
       const x = cloud.x + (Math.random() - 0.5) * cloud.w * 0.72;
       const y = cloud.y + cloud.w * 0.22 + rand(-4, 4);
       const d = { x, y, vy: rand(0.85, 1.1) * clamp(v.h * 1.5, 900, 1500), glass: 0, floor: baseY - rand(0, 0.32) * u };
-      if (Math.abs(x - bucket.x) < bucket.rx * 1.04) d.floor = Infinity; // 落在桶的範圍就交給桶處理
-      // 窗前的雨滴有一半打在玻璃上
+      if (Math.abs(x - bucket.x) < bucket.rx * 1.04) d.floor = Infinity; // drops within the bucket's range are left to the bucket
+      // Half of the drops in front of the window hit the glass
       if (x > win.gx && x < win.gx + win.gw && Math.random() < 0.5) {
         const y0 = Math.max(win.gy + 4, y + 8);
         if (y0 < win.gy + win.gh - 4) d.glass = rand(y0, win.gy + win.gh - 4);
@@ -633,7 +633,7 @@ export default {
         sounds.bucket(x, true);
         return;
       }
-      // 地面或水窪
+      // Ground or puddle
       const inPud = ((x - pud.x) / pud.rx) ** 2 + ((d.y - pud.y) / pud.ry) ** 2 < 1;
       if (inPud) {
         ripple(x, d.y, rand(0.1, 0.2) * u, 0.32);
@@ -647,14 +647,14 @@ export default {
 
     const step = (dt) => {
       dt = clamp(dt || 0, 0, 0.05);
-      // 雲跟著手指
+      // The cloud follows the finger
       const k = 1 - Math.exp(-dt / 0.09);
       const px = cloud.x;
       cloud.x = lerp(cloud.x, cloud.tx, k);
       cloud.y = lerp(cloud.y, cloud.ty, k);
       const vx = (cloud.x - px) / Math.max(dt, 0.001);
       cloud.vx = vx;
-      // 甩雲：一秒內快速來回三次就打雷
+      // Shaking the cloud: three quick back-and-forth swings within one second set off thunder
       const dir = Math.abs(vx) > 900 ? Math.sign(vx) : 0;
       if (dir && dir !== lastDir) {
         turns.push(time);
@@ -671,7 +671,7 @@ export default {
       rain = holding ? Math.min(1, rain + dt / 0.15) : Math.max(0, rain - dt / 0.5);
       cloud.squash = lerp(cloud.squash, holding ? 1 : 0, 1 - Math.exp(-dt / 0.12));
       if (hiss) {
-        // 底層雨聲：雲下面是什麼，音色就跟著變
+        // Base rain sound: the timbre changes with what is under the cloud
         const under = cloud.x > win.gx && cloud.x < win.gx + win.gw ? 3600 : Math.abs(cloud.x - umb.cx) < umb.R ? 1000 : 1800;
         hiss.set(rain * 0.5, under);
       }
@@ -726,7 +726,7 @@ export default {
       }
       drops = next;
 
-      // 傘緣滴水
+      // Water dripping from the umbrella's edge
       if (umb.drip >= 1) {
         umb.drip -= 1;
         const side = Math.random() < 0.5 ? -1 : 1;
@@ -755,11 +755,11 @@ export default {
       for (const r of ripples) r.t += dt / 0.6;
       ripples = ripples.filter((r) => r.t < 1);
 
-      // 玻璃上的水珠：大到一個程度就往下流，邊流邊吃掉路上的水珠、留下水痕
+      // Drops on the glass: once large enough they run down, absorbing drops in their path and leaving a trail
       const k2 = u / 90;
       const slideR = 2.1 * k2;
       const bottom = win.gy + win.gh;
-      // 水痕慢慢淡掉（一次扣多一點，避免 8 位元透明度卡住）
+      // Trails fade slowly (subtract a bit more each time so 8-bit alpha does not get stuck)
       fadeAcc += dt;
       if (fadeAcc > 0.25) {
         fadeAcc = 0;
@@ -800,14 +800,14 @@ export default {
       return drops.length || splashes.length || ripples.length || rain > 0 || beads.some((b) => b.r >= slideR) || flash > 0 || Math.abs(cloud.x - cloud.tx) > 0.3 || Math.abs(cloud.y - cloud.ty) > 0.3 || umb.bump > 0 || plant.leaves.some((l) => Math.abs(l.da) > 0.002 || Math.abs(l.dv) > 0.01);
     };
 
-    /* ---------- 畫 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawUmbrella = () => {
       const { R } = umb;
       ctx.save();
       ctx.translate(umb.cx, umb.cy);
       ctx.rotate(umb.tilt);
-      // 傘柄
+      // Umbrella handle
       const sh = 1.05 * u;
       ctx.lineCap = 'round';
       ctx.strokeStyle = '#2b2522';
@@ -823,7 +823,7 @@ export default {
       ctx.lineTo(0, sh - 0.12 * u);
       ctx.arc(0.09 * u, sh - 0.12 * u, 0.09 * u, Math.PI, 0, true);
       ctx.stroke();
-      // 傘面
+      // Umbrella canopy
       const sq = 1 - 0.03 * umb.bump;
       ctx.scale(1, sq);
       const n = 6;
@@ -848,7 +848,7 @@ export default {
         ctx.quadraticCurveTo(tips[i] * 0.85, -0.5 * R, tips[i], 0);
         ctx.stroke();
       }
-      // 濕濕的反光
+      // Wet highlights
       ctx.beginPath();
       ctx.ellipse(-0.2 * R, -0.38 * R, 0.5 * R, 0.2 * R, -0.4, Math.PI * 1.05, Math.PI * 1.7);
       ctx.strokeStyle = 'rgba(255,225,210,0.35)';
@@ -866,7 +866,7 @@ export default {
 
     const drawPlant = () => {
       const { x, potW, potH, top } = plant;
-      // 葉子與葉柄
+      // Leaves and stems
       for (const lf of plant.leaves) {
         const a = lf.a + lf.da;
         const [tx, ty] = leafTip(lf);
@@ -897,7 +897,7 @@ export default {
         ctx.moveTo(lf.bx, lf.by);
         ctx.lineTo(tx, ty);
         ctx.stroke();
-        // 葉面積水
+        // Water pooled on the leaves
         if (lf.load > 0.15) {
           ctx.beginPath();
           ctx.ellipse(lf.bx + Math.cos(a) * lf.L * 0.4, lf.by + Math.sin(a) * lf.L * 0.4, lf.L * 0.12 * lf.load, lf.wd * 0.12 * lf.load, a, 0, Math.PI * 2);
@@ -905,7 +905,7 @@ export default {
           ctx.fill();
         }
       }
-      // 陶盆
+      // Clay pot
       ctx.beginPath();
       ctx.moveTo(x - potW / 2, top);
       ctx.lineTo(x + potW / 2, top);
@@ -930,13 +930,13 @@ export default {
       const b = bucket;
       const { x, top, rx, bx, ry } = b;
       const y = b.y;
-      // 提把
+      // Handle
       ctx.beginPath();
       ctx.ellipse(x, top, rx * 1.02, 0.5 * u, 0, Math.PI * 1.08, Math.PI * 1.92);
       ctx.strokeStyle = '#6f6c66';
       ctx.lineWidth = Math.max(1.5, 0.02 * u);
       ctx.stroke();
-      // 桶身
+      // Bucket body
       ctx.beginPath();
       ctx.moveTo(x - rx, top);
       ctx.lineTo(x - bx, y);
@@ -967,7 +967,7 @@ export default {
         ctx.lineWidth = 1;
         ctx.stroke();
       }
-      // 桶口與水面
+      // Bucket rim and water surface
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(x, top, rx, ry, 0, 0, Math.PI * 2);
@@ -1026,7 +1026,7 @@ export default {
       ctx.globalCompositeOperation = 'screen';
       ctx.drawImage(trail, win.gx, win.gy, win.gw, win.gh);
       ctx.globalCompositeOperation = 'source-over';
-      // 水珠：暗邊、下方透光、左上一點高光
+      // Drops: a dark edge, light shining through underneath, a small highlight at the upper left
       ctx.beginPath();
       for (const b of beads) {
         ctx.moveTo(b.x + b.r, b.y);
@@ -1052,7 +1052,7 @@ export default {
       ctx.fillStyle = 'rgba(255,255,250,0.8)';
       ctx.fill();
       ctx.restore();
-      // 窗格
+      // Window muntins
       const { gx, gy, gw, gh, mul } = win;
       ctx.fillStyle = '#3d2f25';
       ctx.fillRect(gx + gw / 2 - mul / 2, gy, mul, gh);
@@ -1074,7 +1074,7 @@ export default {
       }
       ctx.strokeStyle = 'rgba(205,210,214,0.28)';
       ctx.stroke();
-      // 窗前被窗光照亮的雨絲
+      // Rain streaks in front of the window, lit by the window light
       ctx.beginPath();
       for (const d of drops) {
         if (d.slow || d.x < win.x || d.x > win.x + win.w || d.y < win.y || d.y - len > win.y + win.h) continue;
@@ -1101,7 +1101,7 @@ export default {
     const draw = () => {
       ctx.drawImage(bg, 0, 0, v.w, v.h);
       drawBeads();
-      // 水窪漣漪
+      // Puddle ripples
       for (const r of ripples) {
         if (r.k === 0.3) continue;
         const rr = r.max * r.t + 1;
@@ -1115,7 +1115,7 @@ export default {
       drawUmbrella();
       drawBucket();
       drawRain();
-      // 雲
+      // Cloud
       const sp = cloud.sprite;
       const sq = reducedMotion ? 0 : cloud.squash;
       const tiltC = reducedMotion ? 0 : clamp(cloud.vx / 4000, -0.12, 0.12);
@@ -1138,7 +1138,7 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const updateTarget = () => {
       if (!grabs.size) return;
@@ -1152,7 +1152,7 @@ export default {
         removeHint?.();
         removeHint = null;
         if (!hiss) hiss = api.sfx.hiss({ type: 'lowpass', freq: 1800, q: 0.5 });
-        // 按在雲上就抓住雲；按在別處，雲會飄到手指上方
+        // Pressing on the cloud grabs it; pressing elsewhere makes the cloud drift to above the finger
         const onCloud = Math.abs(p.x - cloud.x) < cloud.w * 0.55 && Math.abs(p.y - cloud.y) < cloud.h * 0.7;
         grabs.set(p.id, { x: p.x, y: p.y, ox: onCloud ? cloud.x - p.x : 0, oy: onCloud ? cloud.y - p.y : 0 });
         holding = grabs.size;

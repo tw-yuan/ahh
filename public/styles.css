@@ -1,6 +1,6 @@
 /*
-  方向：昏暗的書桌燈下，一張暖炭色的桌面。全站沒有文字，只靠形狀、聲音和動作說話。
-  色票同步在 src/kit.js 的 palette。
+  Direction: a warm charcoal desk under a dim desk lamp. The site has no text; shapes, sound and motion carry everything.
+  The colors here match the palette in src/kit.js.
 */
 :root {
   --paper: #1d1b19;
@@ -58,7 +58,7 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-/* 角落的兩顆按鈕 */
+/* The two corner buttons */
 .dock {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
@@ -103,7 +103,7 @@ button.icon svg {
   outline-offset: 3px;
 }
 
-/* 玩過的列表 */
+/* List of played games */
 #list {
   padding: 0;
   border: 0;
@@ -172,7 +172,7 @@ button.icon svg {
 #sound[aria-pressed="false"] .on { display: none; }
 #sound[aria-pressed="false"] .off { display: inline; }
 
-/* 完成的勾勾 */
+/* Check mark shown when a game is finished */
 #done {
   position: fixed;
   inset: 0;
@@ -196,7 +196,7 @@ button.icon svg {
 @keyframes done-pop { to { opacity: 1; transform: scale(1); } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 
-/* 閒置時出現的手勢提示（一個半透明的指尖） */
+/* Gesture hint shown while idle (a translucent fingertip) */
 .hint {
   position: absolute;
   left: var(--x);
@@ -226,7 +226,7 @@ button.icon svg {
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.2); }
 }
 
-/* 換關 */
+/* Transition between games */
 ::view-transition-old(stage) { animation: .3s ease-in both stage-out; }
 ::view-transition-new(stage) { animation: .45s .1s cubic-bezier(.2, .8, .3, 1) both stage-in; }
 @keyframes stage-out { to { opacity: 0; transform: scale(.97); filter: blur(4px); } }

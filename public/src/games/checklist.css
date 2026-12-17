@@ -1,4 +1,4 @@
-/* 待辦打勾：一張乾淨的清單卡片 */
+/* Checklist: a single clean list card */
 .cl {
   position: absolute;
   inset: 0;
@@ -63,7 +63,7 @@
 }
 .cl-row[aria-checked="true"] { cursor: default; background: transparent; }
 
-/* 圓形勾選框 */
+/* Round checkbox */
 .cl-box {
   position: relative;
   flex: none;
@@ -107,7 +107,7 @@
 [aria-checked="true"] .cl-box path { stroke-dashoffset: 0; }
 [aria-checked="true"] .cl-box::after { animation: cl-ring .55s ease-out; }
 
-/* 代表文字的灰色橫條 */
+/* Gray bars that stand in for text */
 .cl-lines {
   flex: 1;
   display: grid;
@@ -150,7 +150,7 @@
   100% { opacity: 0; scale: 1.9; }
 }
 
-/* 全部完成：一列列滑走，卡片收成乾淨的一張 */
+/* All done: rows slide away one by one and the card shrinks into a clean square */
 .cl.clearing li {
   translate: 72px 0;
   opacity: 0;
@@ -174,13 +174,13 @@
     0 26px 60px rgb(0 0 0 / .38);
 }
 
-/* 高螢幕：列高一點 */
+/* Tall screens: taller rows */
 @container (height > 640px) {
   .cl-card { inline-size: min(480px, 100%); padding: 12px; }
   .cl-row { min-block-size: 64px; }
 }
 
-/* 橫向矮螢幕：分兩欄 */
+/* Short landscape screens: two columns */
 @container (width > 540px) and (height < 480px) {
   .cl-card { inline-size: min(760px, 100%); }
   .cl-list { grid-template-columns: 1fr 1fr; column-gap: 10px; }

@@ -1,6 +1,6 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 除毛球機：拖著機器刷過起毛球的針織布，毛球被吸走、露出乾淨鮮豔的針織紋，透明集屑盒慢慢變滿。去除九成就完成。
+// Fabric shaver: drag the shaver over pilled knit fabric. Pills get sucked away to reveal clean, bright knit, and the clear lint box slowly fills up. Remove 90% to finish.
 
 const TOP = 76;
 const SIDE = 16;
@@ -8,17 +8,17 @@ const GOAL = 0.9;
 const TAU = Math.PI * 2;
 
 const COLORS = [
-  [196, 146, 52], // 芥末黃
-  [40, 120, 116], // 青綠
-  [158, 50, 70], // 蔓越莓
-  [66, 118, 78], // 森林綠
-  [68, 98, 150], // 灰藍
+  [196, 146, 52], // mustard yellow
+  [40, 120, 116], // teal
+  [158, 50, 70], // cranberry
+  [66, 118, 78], // forest green
+  [68, 98, 150], // gray blue
 ];
 
 const rgb = (c, a = 1, k = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bufs = null;
 function buffers(ac) {
@@ -45,7 +45,7 @@ function buffers(ac) {
   return bufs;
 }
 
-// 馬達：160–200Hz 鋸齒波經低通 + 一點氣流雜訊；布面摩擦另外一軌
+// Motor: a 160–200Hz sawtooth through a low-pass + a little airflow noise; fabric friction is a separate track
 function motorVoice(ac, out, b) {
   const master = ac.createGain();
   master.gain.value = 0;
@@ -116,7 +116,7 @@ function motorVoice(ac, out, b) {
     set(sp, load) {
       if (!on) return;
       const t = ac.currentTime;
-      // 吃到毛球時轉速掉一點、聲音變亮
+      // When it hits pills, the motor slows a little and the sound gets brighter
       for (const o of [osc, osc2]) o.frequency.setTargetAtTime(178 - load * 16, t, 0.05);
       lp.frequency.setTargetAtTime(700 + load * 500, t, 0.05);
       rg.gain.setTargetAtTime(Math.sqrt(sp) * 0.22, t, 0.04);
@@ -134,9 +134,9 @@ function motorVoice(ac, out, b) {
   };
 }
 
-/* ---------- 布料 ---------- */
+/* ---------- Fabric ---------- */
 
-// 一針 V 字：兩條斜斜的毛線，中間亮、兩側暗，上面有細纖維
+// One V-shaped stitch: two slanted strands of yarn, bright in the middle and dark at the sides, with fine fibers on top
 function stitchSprite(col, sw, sh, res, k) {
   const w = sw * 1.5;
   const h = sh * 1.7;
@@ -160,7 +160,7 @@ function stitchSprite(col, sw, sh, res, k) {
     g.beginPath();
     g.ellipse(0, 0, rx, ry, 0, 0, TAU);
     g.fill();
-    // 毛線的撚紋
+    // Yarn twist
     g.strokeStyle = rgb(col, 0.35, 0.7 * k);
     g.lineWidth = 0.6;
     for (let i = -2; i <= 2; i++) {
@@ -186,7 +186,7 @@ function drawKnit(g, W, H, col, sw, sh, res) {
   const sprites = [0.9, 0.97, 1.03].map((k) => stitchSprite(col, sw, sh, res, k));
   const cols = Math.ceil(W / sw) + 1;
   const rows = Math.ceil(H / sh) + 2;
-  // 布料本身微微的深淺起伏
+  // Subtle light and dark variation in the fabric itself
   for (let j = -1; j < rows; j++) {
     for (let i = -1; i < cols; i++) {
       const x = i * sw + rand(-0.3, 0.3);
@@ -194,7 +194,7 @@ function drawKnit(g, W, H, col, sw, sh, res) {
       g.drawImage(sprites[Math.floor(Math.random() * 3)], x - sw * 0.25, y - sh * 0.35, sw * 1.5, sh * 1.7);
     }
   }
-  // 光從左上來
+  // Light comes from the upper left
   const lt = g.createLinearGradient(0, 0, W, H);
   lt.addColorStop(0, 'rgba(255,240,220,0.1)');
   lt.addColorStop(0.6, 'rgba(0,0,0,0)');
@@ -203,7 +203,7 @@ function drawKnit(g, W, H, col, sw, sh, res) {
   g.fillRect(0, 0, W, H);
 }
 
-// 毛球：霧面的不規則毛團，表面是纏在一起的細纖維，邊緣翹出幾根毛，右下有影子
+// Pill: a matte, irregular ball of tangled fine fibers, with a few stray fibers at the edge and a shadow at the lower right
 function pillSprite(col, fab, res) {
   const S = 32;
   const c = document.createElement('canvas');
@@ -256,7 +256,7 @@ function pillSprite(col, fab, res) {
 
 export default {
   id: 'lint-shave',
-  label: '除毛球機',
+  label: 'Fabric shaver',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="11"/><circle cx="18" cy="18" r="5.5" opacity=".5"/><path d="M26 26l10 10a4 4 0 0 0 6-6L32 20"/><circle cx="9" cy="39" r="2" opacity=".5"/><circle cx="17" cy="42" r="1.6" opacity=".5"/></svg>`,
 
   mount(stage, api) {
@@ -271,7 +271,7 @@ export default {
     const availH = () => v.h - TOP - bottom;
     const W = Math.round(clamp(availW(), 200, 760));
     const H = Math.round(clamp(availH(), 200, 900));
-    const R = clamp(Math.min(W, H) * 0.095, 28, 46); // 刀頭吸得到的半徑
+    const R = clamp(Math.min(W, H) * 0.095, 28, 46); // radius the cutter head can suck in from
     const RES = clamp(v.dpr, 1, 2);
 
     const mk = (s) => {
@@ -288,13 +288,13 @@ export default {
       g.clip();
     };
 
-    // 乾淨的針織布
+    // Clean knit fabric
     const [knitC, knitG] = mk(RES);
     corner(knitG);
     const sw = clamp(Math.min(W, H) / 28, 11, 17);
     drawKnit(knitG, W, H, col, sw, sw * 0.78, RES);
 
-    // 布在桌上的影子（低解析，只畫一次）
+    // Fabric shadow on the table (low res, drawn once)
     const SP = 50;
     const shadowC = document.createElement('canvas');
     shadowC.width = Math.ceil((W + SP * 2) / 4);
@@ -311,7 +311,7 @@ export default {
       g.fill();
     }
 
-    // 起毛的那層霧：顏色灰掉、細纖維亂翹
+    // Fuzzy haze layer: duller color, with fine fibers sticking out
     const HS = 0.5;
     const [hazeC, hazeG] = mk(RES * HS);
     corner(hazeG);
@@ -342,7 +342,7 @@ export default {
     }
     hazeG.globalCompositeOperation = 'destination-out';
 
-    // 毛球：不重疊地撒滿，大小多是小顆
+    // Pills: scatter them without overlap, mostly small
     const sprites = Array.from({ length: 6 }, () => pillSprite(pillCol, col, RES * 1.3));
     const [pillC, pillG] = mk(RES);
     corner(pillG);
@@ -383,7 +383,7 @@ export default {
       pillG.globalCompositeOperation = 'destination-out';
     }
 
-    // 軟邊刷子（擦霧用）
+    // Soft-edged brush (for erasing the haze)
     const brush = document.createElement('canvas');
     brush.width = brush.height = 64;
     {
@@ -396,7 +396,7 @@ export default {
       g.fillRect(0, 0, 64, 64);
     }
 
-    // 覆蓋率網格
+    // Coverage grid
     const CS = R * 0.5;
     const GX = Math.ceil(W / CS);
     const GY = Math.ceil(H / CS);
@@ -405,7 +405,7 @@ export default {
     const total = pills.length;
     let taken = 0;
 
-    /* ---------- 版面：世界大小固定，縮放或轉 90 度 ---------- */
+    /* ---------- Layout: fixed world size, scaled or rotated 90 degrees ---------- */
     let k = 1;
     let rot = false;
     let cx = 0;
@@ -426,7 +426,7 @@ export default {
       else ctx.setTransform(d * k, 0, 0, d * k, d * (cx - (W * k) / 2), d * (cy - (H * k) / 2));
     };
 
-    // 刀頭護網：金屬圓盤挖出蜂巢孔，看得到底下轉動的刀片
+    // Cutter guard: a metal disc with honeycomb holes that show the spinning blades underneath
     const buildHead = (rh) => {
       const s = Math.ceil(rh * 2 * v.dpr);
       const c = document.createElement('canvas');
@@ -472,7 +472,7 @@ export default {
       return c;
     };
 
-    let pos = null; // 機器位置（螢幕）
+    let pos = null; // shaver position (screen)
     const layout = () => {
       const aw = availW();
       const ah = availH();
@@ -498,7 +498,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let ac = null;
     let out = null;
     let B = null;
@@ -511,7 +511,7 @@ export default {
       B = buffers(ac);
       motor = motorVoice(ac, out, B);
     };
-    // 每吸到一顆毛球：10ms 高通的「剪」
+    // Each pill sucked in: a 10ms high-passed "snip"
     const snip = (when, gain) => {
       if (!ac || ac.state !== 'running' || voices >= 14) return;
       voices++;
@@ -534,13 +534,13 @@ export default {
       };
     };
 
-    /* ---------- 刷 ---------- */
-    const sucked = []; // 正被吸進去的毛球
+    /* ---------- Shaving ---------- */
+    const sucked = []; // pills being sucked in
     let snipQ = 0;
 
     const shave = (x, y) => {
       hazeG.drawImage(brush, x - R * 1.05, y - R * 1.05, R * 2.1, R * 2.1);
-      // 網格
+      // Grid
       const i0 = Math.max(0, Math.floor((x - R) / CS));
       const i1 = Math.min(GX - 1, Math.floor((x + R) / CS));
       const j0 = Math.max(0, Math.floor((y - R) / CS));
@@ -557,7 +557,7 @@ export default {
           }
         }
       }
-      // 毛球
+      // Pills
       const g0 = Math.max(0, Math.floor((x - R) / PG) - 1);
       const g1 = Math.min(PX - 1, Math.floor((x + R) / PG) + 1);
       const h0 = Math.max(0, Math.floor((y - R) / PG) - 1);
@@ -589,7 +589,7 @@ export default {
     let ft = 0;
     let doneTimer = 0;
     let buzzT = 0;
-    const lint = []; // 飛進刀頭的細絨毛
+    const lint = []; // fine fuzz flying into the cutter head
 
     const sweep = (a, b) => {
       const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (R * 0.25)));
@@ -649,11 +649,11 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const drawDevice = () => {
       const d = v.dpr;
       ctx.setTransform(d, 0, 0, d, 0, 0);
-      const rh = R * k * 0.86; // 機身刀頭半徑（比吸的範圍小一點，看得到毛球被拉進去）
+      const rh = R * k * 0.86; // cutter head radius on the body (a bit smaller than the suction range, so you can see pills get pulled in)
       const on = pid !== null;
       ctx.save();
       ctx.translate(pos.x, pos.y);
@@ -663,7 +663,7 @@ export default {
       const L0 = rh * 0.55;
       const L1 = rh * 3.4;
       const hw = rh * 0.74;
-      // 影子
+      // Shadow
       const so = lift ? rh * 0.32 : rh * 0.14;
       ctx.save();
       ctx.rotate(-0.78 - lean);
@@ -675,7 +675,7 @@ export default {
       ctx.roundRect(L0, -hw, L1 - L0, hw * 2, hw);
       ctx.fill();
       ctx.restore();
-      // 機身
+      // Body
       const body = ctx.createLinearGradient(0, -hw, 0, hw);
       body.addColorStop(0, '#f1ece2');
       body.addColorStop(0.5, '#d9d2c5');
@@ -684,7 +684,7 @@ export default {
       ctx.beginPath();
       ctx.roundRect(L0, -hw, L1 - L0, hw * 2, hw);
       ctx.fill();
-      // 握把（深色橡膠）與開關燈
+      // Grip (dark rubber) and power light
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(L0, -hw, L1 - L0, hw * 2, hw);
@@ -705,7 +705,7 @@ export default {
         ctx.arc(rh * 2.75, 0, rh * 0.2, 0, TAU);
         ctx.fill();
       }
-      // 透明集屑盒：裡面的絨毛慢慢堆滿
+      // Clear lint box: fuzz slowly fills it up
       const bx0 = rh * 0.95;
       const bx1 = rh * 2.2;
       const bh = hw * 0.78;
@@ -750,7 +750,7 @@ export default {
       ctx.beginPath();
       ctx.roundRect(bx0, -bh, bx1 - bx0, bh * 2, bh * 0.45);
       ctx.stroke();
-      // 刀頭外圈
+      // Outer ring of the cutter head
       const ring = ctx.createLinearGradient(-rh, -rh, rh, rh);
       ring.addColorStop(0, '#f4efe6');
       ring.addColorStop(1, '#9e978c');
@@ -760,7 +760,7 @@ export default {
       ctx.fill();
       ctx.restore();
 
-      // 護網底下：布面（已經畫在下層）透過孔看得到，加上轉動的刀片
+      // Under the guard: the fabric (already drawn on the lower layer) shows through the holes, plus the spinning blades
       const gr = rh * 0.82;
       ctx.save();
       ctx.translate(pos.x, pos.y);
@@ -804,7 +804,7 @@ export default {
         ctx.drawImage(pillC, 0, 0, W, H);
         ctx.globalAlpha = 1;
       }
-      // 被吸走的毛球：往刀頭中心縮
+      // Pills being sucked in: shrink toward the cutter head center
       const hw = last ?? { x: W / 2, y: H / 2 };
       for (const s of sucked) {
         const q = s.t / s.life;
@@ -822,7 +822,7 @@ export default {
         ctx.lineTo(f.x - f.vx * 0.02, f.y - f.vy * 0.02);
         ctx.stroke();
       }
-      // 完成：一道光掃過乾淨的布
+      // Done: a sweep of light across the clean fabric
       if (phase !== 'play' && !reducedMotion && ft < 1.1) {
         const q = ft / 1.1;
         ctx.save();
@@ -841,13 +841,13 @@ export default {
       drawDevice();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const stopLoop = loop((dt) => {
       const held = pid !== null;
       speed *= Math.exp(-dt * (held ? 4 : 12));
       let anim = held;
 
-      // 剪聲：這一幀吸到的毛球排成一小串
+      // Snip sounds: pills sucked in this frame play as a short series
       const n = Math.min(6, snipQ);
       for (let i = 0; i < n; i++) snip(i * rand(0.006, 0.014), 0.06 * 5 ** (Math.random() ** 1.5));
       load = lerp(load, Math.min(1, snipQ / 3), 0.3);

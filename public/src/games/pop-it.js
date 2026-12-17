@@ -1,7 +1,7 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 翻面 Pop It：彩虹矽膠板上一格格半球，按下去「啵」一聲凹進去（不是破掉）。
-// 一面按完，板子上下翻面，另一面的泡泡又全部凸起來，再按一輪。
+// Flip Pop It: rows of half-domes on a rainbow silicone board. Press one and it dents in with a "pop" (it does not burst).
+// When one side is done, the board flips upside down, all the bubbles on the other side stand up again, and another round begins.
 
 const TOP = 76;
 const BOTTOM = 24;
@@ -18,7 +18,7 @@ const rainbowAt = (u) => {
   return RAINBOW[i].map((x, j) => lerp(x, RAINBOW[i + 1][j], f - i));
 };
 
-// 外框形狀：極座標半徑函式，座標已正規化到 [-1, 1]
+// Outline shape: a polar radius function, with coordinates normalized to [-1, 1]
 const SHAPES = [
   { grid: 'sq', r: (a) => (Math.abs(Math.cos(a)) ** 4 + Math.abs(Math.sin(a)) ** 4) ** -0.25 },
   { grid: 'hex', r: () => 1 },
@@ -33,7 +33,7 @@ const SHAPES = [
   },
 ];
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -80,7 +80,7 @@ function noise(a, t, type, freq, q, peak, attack, decay) {
   s.stop(t + attack + decay + 0.03);
 }
 
-// 矽膠泡泡被壓過去：400→200Hz 的短正弦「啵」+ 一點被擠出的悶氣
+// A silicone bubble pushed through: a short 400→200 Hz sine "pop" + a little muffled air squeezed out
 function popSound(p, g = 1) {
   const a = AC();
   if (!a || !voice(90)) return;
@@ -90,7 +90,7 @@ function popSound(p, g = 1) {
   noise(a, t, 'lowpass', 1150 * p, 0.8, 0.32 * g, 0.001, 0.024);
   noise(a, t, 'bandpass', 2700, 1.4, 0.1 * g, 0.0005, 0.005);
 }
-// 壓已經凹下去的：悶悶的軟
+// Pressing one that is already dented: soft and muffled
 function dullSound() {
   const a = AC();
   if (!a || !voice(80)) return;
@@ -98,7 +98,7 @@ function dullSound() {
   sine(a, t, 210, 150, 0.03, 0.22, 0.002, 0.04);
   noise(a, t, 'lowpass', 650, 0.7, 0.16, 0.002, 0.03);
 }
-// 戳到板子：整片矽膠 boing 一下
+// Poking the board: the whole silicone sheet goes boing
 function slabSound(g = 1) {
   const a = AC();
   if (!a || !voice(160)) return;
@@ -124,7 +124,7 @@ function makeNoise() {
 
 export default {
   id: 'pop-it',
-  label: '翻面 Pop It',
+  label: 'Pop it',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="38" height="34" rx="13"/><circle cx="17" cy="18.5" r="5"/><circle cx="31" cy="18.5" r="5"/><circle cx="17" cy="30.5" r="5"/><circle cx="31" cy="30.5" r="5" opacity=".4"/><path d="M14 17a3.5 3.5 0 0 1 2.5-2.5M28 17a3.5 3.5 0 0 1 2.5-2.5" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -137,7 +137,7 @@ export default {
       return { x: 16, y: TOP + 6, w: v.w - 32, h: v.h - TOP - 6 - b };
     };
 
-    /* ---------- 板子形狀與泡泡排列：第一次的畫面決定，之後只等比縮放 ---------- */
+    /* ---------- Board shape and bubble layout: set by the first frame, then only scaled proportionally ---------- */
 
     const A0 = area();
     const asp = clamp(A0.h / A0.w, 0.72, 1.32);
@@ -177,7 +177,7 @@ export default {
       grid = layoutGrid(d);
     }
     const rb = grid.rb;
-    // 每一排一個彩虹色
+    // One rainbow color per row
     const ys = [...new Set(grid.pts.map((p) => Math.round(p.y)))].sort((a, b) => a - b);
     const rows = ys.map((y, i) => ({ y, c: rainbowAt(ys.length > 1 ? i / (ys.length - 1) : 0) }));
     const bubbles = grid.pts.map((p) => {
@@ -187,7 +187,7 @@ export default {
     const thick = clamp(Math.min(W, H) * 0.028, 5, 12);
     const pad = Math.max(30, thick * 3);
 
-    // 外框多邊形（本地座標）
+    // Outline polygon (local coordinates)
     const outline = new Path2D();
     for (let i = 0; i <= 160; i++) {
       const a = (i / 160) * Math.PI * 2;
@@ -217,7 +217,7 @@ export default {
     let doneTimer = 0;
     const touching = new Map();
 
-    /* ---------- 離屏圖 ---------- */
+    /* ---------- Offscreen images ---------- */
 
     const canvasFor = (w, h) => {
       const c = document.createElement('canvas');
@@ -243,7 +243,7 @@ export default {
 
     const renderBody = () => {
       const { c, g } = canvasFor(W + pad * 2, H + pad * 2);
-      // 板子厚度：往下錯開的暗色側邊
+      // Board thickness: a dark side offset downward
       g.save();
       g.translate(0, thick);
       g.fillStyle = bandGradient(g, -0.42);
@@ -256,22 +256,22 @@ export default {
         g.fill(outline);
         g.restore();
       }
-      // 頂面
+      // Top face
       g.fillStyle = bandGradient(g, -0.04);
       g.fill(outline);
       g.save();
       g.clip(outline);
-      // 霧面顆粒
+      // Matte grain
       g.fillStyle = g.createPattern(grain, 'repeat');
       g.fillRect(-W / 2, -H / 2, W, H);
-      // 大面積柔光：左上亮、右下暗
+      // Broad soft light: bright at the upper left, dark at the lower right
       const lg = g.createLinearGradient(-W / 2, -H / 2, W / 2, H / 2);
       lg.addColorStop(0, 'rgba(255,248,236,0.16)');
       lg.addColorStop(0.5, 'rgba(255,248,236,0)');
       lg.addColorStop(1, 'rgba(20,10,0,0.16)');
       g.fillStyle = lg;
       g.fillRect(-W / 2, -H / 2, W, H);
-      // 圓潤的邊緣：沿外框內側的亮線
+      // Rounded edge: a highlight along the inner side of the outline
       g.lineWidth = thick * 1.1;
       const eg = g.createLinearGradient(0, -H / 2, 0, H / 2);
       eg.addColorStop(0, 'rgba(255,250,240,0.32)');
@@ -304,7 +304,7 @@ export default {
       const sz = rb * 3;
       sprites = rows.map((row) => {
         const col = row.c;
-        // 凸起
+        // Raised
         const up = canvasFor(sz, sz);
         let g = up.g;
         let gr = g.createRadialGradient(rb * 0.16, rb * 0.26, rb * 0.5, rb * 0.16, rb * 0.26, rb * 1.32);
@@ -312,7 +312,7 @@ export default {
         gr.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = gr;
         g.fillRect(-sz / 2, -sz / 2, sz, sz);
-        // 泡泡根部那圈可以折過去的矽膠
+        // The ring of silicone at the bubble's base that can fold over
         g.beginPath();
         g.arc(0, 0, rb * 1.14, 0, Math.PI * 2);
         gr = g.createLinearGradient(-rb, -rb, rb, rb);
@@ -326,7 +326,7 @@ export default {
         g.strokeStyle = css(col, -0.32);
         g.lineWidth = rb * 0.05;
         g.stroke();
-        // 圓頂：霧面，光往左上集中但很柔
+        // Dome: matte, with light gathered toward the upper left but very soft
         gr = g.createRadialGradient(-rb * 0.32, -rb * 0.38, rb * 0.05, -rb * 0.05, -rb * 0.06, rb * 1.08);
         gr.addColorStop(0, css(col, 0.3));
         gr.addColorStop(0.5, css(col, 0.04));
@@ -342,7 +342,7 @@ export default {
         g.fillStyle = gr;
         g.fill();
 
-        // 凹下去：碗狀，上緣暗、下緣亮
+        // Dented: bowl-shaped, dark at the top edge, bright at the bottom edge
         const dn = canvasFor(sz, sz);
         g = dn.g;
         gr = g.createRadialGradient(rb * 0.2, rb * 0.3, rb * 0.05, 0, 0, rb * 1.04);
@@ -355,14 +355,14 @@ export default {
         g.fill();
         g.save();
         g.clip();
-        // 上緣落下的內陰影
+        // Inner shadow cast by the top edge
         g.beginPath();
         g.arc(0, 0, rb * 2, 0, Math.PI * 2);
         g.arc(rb * 0.1, rb * 0.2, rb * 1.02, 0, Math.PI * 2, true);
         g.fillStyle = 'rgba(0,0,0,0.28)';
         g.fill();
         g.restore();
-        // 碗口一圈
+        // Ring around the bowl's rim
         g.beginPath();
         g.arc(0, 0, rb * 1.02, 0, Math.PI * 2);
         const rg = g.createLinearGradient(-rb, -rb, rb, rb);
@@ -391,7 +391,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    // 整面（板子＋泡泡）合成一張，翻面時用
+    // Combine the whole face (board + bubbles) into one image for flipping
     const compose = (useDown) => {
       const { c, g } = canvasFor(W + pad * 2, H + pad * 2);
       g.drawImage(body, -W / 2 - pad, -H / 2 - pad, W + pad * 2, H + pad * 2);
@@ -413,7 +413,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const local = (p) => ({ x: (p.x - cx) / S, y: (p.y - cy) / S });
     const hit = (q) => {
@@ -424,7 +424,7 @@ export default {
 
     const startFlip = () => {
       const A = compose(true);
-      // 翻到背面：上下顛倒，泡泡全部重新凸起來
+      // Flip to the back: turn it upside down and raise all the bubbles again
       for (const r of rows) r.y = -r.y;
       for (const b of bubbles) {
         b.y = -b.y;
@@ -467,7 +467,7 @@ export default {
       if (b && !b.pressed) {
         press(b);
       } else if (isDown && b) {
-        // 已經凹下去的：軟軟地再被壓一下
+        // Already dented: gives softly when pressed again
         b.sqv -= 1.6;
         dullSound();
         api.haptic(4);
@@ -495,7 +495,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawBubble = (b) => {
       const sp = sprites[b.row];
@@ -533,7 +533,7 @@ export default {
       ctx.scale(sw, sh);
       ctx.drawImage(body, -W / 2 - pad, -H / 2 - pad, W + pad * 2, H + pad * 2);
       for (const b of bubbles) drawBubble(b);
-      // 完成時掃過一道柔光
+      // A soft light sweeps across on completion
       if (ending >= 0 && ending < 1 && !reducedMotion) {
         ctx.save();
         ctx.clip(outline);
@@ -549,7 +549,7 @@ export default {
       ctx.restore();
     };
 
-    // 繞水平軸翻轉，分條畫出透視
+    // Flip around the horizontal axis, drawing in strips to get perspective
     const drawFlip = () => {
       const t = ease.inOutSine(Math.min(1, flip.t / FLIP_T));
       const th = t * Math.PI;
@@ -563,7 +563,7 @@ export default {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(S, S);
-      // 桌上的影子：板子立起來時變窄、抬高時變淡變大
+      // Shadow on the table: narrower while the board stands up, fainter and larger while it is lifted
       const sz = [W + pad * 4, H + pad * 4];
       ctx.globalAlpha = 1 - lift * 0.55;
       const sy = Math.max(0.12, Math.abs(Math.cos(th)));
@@ -590,7 +590,7 @@ export default {
         const srcH = img.height / N;
         ctx.drawImage(img, 0, srcY, img.width, srcH, (-ww / 2) * pm, top, ww * pm, hgt);
       }
-      // 立起來時整片偏暗（只影響畫出來的部分）
+      // Darker overall while standing up (affects only what is drawn)
       const dim = Math.abs(Math.sin(th)) * 0.38;
       if (dim > 0.01) {
         ctx.globalCompositeOperation = 'source-atop';

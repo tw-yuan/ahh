@@ -1,16 +1,16 @@
 import { makeCanvas, loop, onPointer, clamp, rand, shuffle, ease, reducedMotion } from '../kit.js';
 
-// 切動力沙：在沙磚上由上往下拖曳，把右端切下一片，切片倒下露出彩色分層、碎成一小堆。整塊切完就完成。
-// 畫面用「模型座標」：沙磚高 1、地面 y = 0、往上是負值；深度方向用斜投影位移 O。
+// Slicing kinetic sand: drag down across the sand block to cut a slice off the right end. The slice falls over, shows its colored layers, and crumbles into a small pile. Done when the whole block is sliced.
+// Drawing uses model coordinates: the block is 1 high, the ground is at y = 0, and up is negative. Depth uses an oblique offset O.
 
 const TOP = 76;
-const O = { x: 0.38, y: -0.27 }; // 深度（整塊沙磚的厚度）在畫面上的位移
-const REST = -1.1; // 刀子待命時刀尖的高度
+const O = { x: 0.38, y: -0.27 }; // Screen offset for depth (the thickness of the whole block)
+const REST = -1.1; // Height of the knife tip while idle
 const BLADE = 1.05;
 const HALF_PI = Math.PI / 2;
 const LIGHT = (() => { const l = Math.hypot(0.4, 1); return { x: -0.4 / l, y: -1 / l }; })();
 
-// 外皮顏色 + 內部分層，柔和、不螢光
+// Outer surface color plus inner layers: soft, not neon
 const SETS = [
   { coat: '#c9b393', inner: ['#d79a8f', '#e5bd8a', '#aec6a3', '#94b6c8', '#b9a3c8'] },
   { coat: '#b7c2ad', inner: ['#e3c58f', '#d99f92', '#a7bccf', '#c9b8d6', '#efe0c4'] },
@@ -33,7 +33,7 @@ const tile = (base, dots) => {
 
 export default {
   id: 'sand-slice',
-  label: '切動力沙',
+  label: 'Slicing kinetic sand',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 41h40" opacity=".45"/><rect x="6" y="23" width="20" height="18" rx="2"/><path d="M33.5 41l-4.3-2.5 9-15.6 4.3 2.5z"/><path d="M31.4 39.7l9-15.6" opacity=".55"/><path d="M27.5 5v12M25 5h5" opacity=".8"/></svg>`,
 
   mount(stage, api) {
@@ -44,7 +44,7 @@ export default {
     const coat = set.coat;
     const inner = shuffle(set.inner).slice(0, 4);
 
-    // 預先算好的沙粒材質
+    // Precomputed sand grain texture
     const grainDots = [
       ['rgba(255,255,255,0.13)', 2200, 1], ['rgba(0,0,0,0.16)', 2400, 1],
       ['rgba(255,250,235,0.10)', 520, 2], ['rgba(50,35,20,0.14)', 520, 2], ['rgba(40,28,16,0.10)', 90, 3],
@@ -54,7 +54,7 @@ export default {
     const grainPat = ctx.createPattern(grainTile, 'repeat');
     const mixPat = ctx.createPattern(mixTile, 'repeat');
 
-    // 切面：外皮包住幾層彩色沙，分層邊界微微起伏
+    // Cut face: the outer surface wraps several colored sand layers, with slightly wavy boundaries between them
     const IW = 300, IH = 400;
     const section = document.createElement('canvas');
     section.width = IW;
@@ -99,7 +99,7 @@ export default {
       g.fillRect(0, 0, IW, IH);
     }
 
-    let R = 0; // 沙磚長度（模型單位），第一次排版時依畫面決定
+    let R = 0; // Block length (model units), set from the screen size at the first layout
     let S = 100, X0 = 0, Y0 = 0;
     let minS = 0.15, maxS = 0.3;
     let frontGrad = null;
@@ -213,7 +213,7 @@ export default {
       for (let i = 0; i < n; i++) {
         spawn(sl.pivot + rand(0, 1), -rand(0, sl.w), rand(0, 1), rand(-0.5, 0.7), -rand(0.2, 0.9), anyColor());
       }
-      // 碎開後要堆成的小丘形狀
+      // Shape of the mound the slice settles into after it crumbles
       const a = sl.pivot - 0.04, b = sl.pivot + 0.96;
       const i0 = Math.max(0, Math.floor((a - PX0) / DX)), i1 = Math.min(N - 1, Math.ceil((b - PX0) / DX));
       const ph = rand(0, 6), w = [];
@@ -252,7 +252,7 @@ export default {
       },
     });
 
-    /* ---------- 繪圖 ---------- */
+    /* ---------- Drawing ---------- */
 
     const quad = (pts) => {
       ctx.beginPath();
@@ -261,7 +261,7 @@ export default {
       ctx.closePath();
     };
 
-    // 一塊沙（本體或切片），th 是繞右下角 pivot 順時針轉的角度
+    // One piece of sand (the block or a slice); th is the clockwise rotation around the bottom-right pivot
     const drawBox = (x, w, th, pivot, leftCut, rightCut) => {
       const c = Math.cos(th), s = Math.sin(th);
       const ox = O.x * c + O.y * s, oy = -O.x * s + O.y * c;
@@ -333,7 +333,7 @@ export default {
       ctx.fill();
       ctx.fillStyle = 'rgba(255,230,200,0.08)';
       ctx.fillRect(fx, fy, gx - fx, 1 / S);
-      // 沙磚的接觸陰影
+      // Contact shadow under the block
       if (right > 0) {
         for (const [pad, a] of [[0.1, 0.14], [0.04, 0.18]]) {
           quad([P(-pad * 0.5, 0, -pad), P(right + pad * 1.5, 0, -pad), P(right + pad * 1.5, 0, 1), P(-pad * 0.5, 0, 1)]);
@@ -360,7 +360,7 @@ export default {
       outline(1);
       ctx.fillStyle = mixPat;
       ctx.fill();
-      // 頂面：每一段往深度方向拉出的四邊形，依坡度分組上光
+      // Top face: each segment extends into a quad along the depth direction; segments are grouped by slope for shading
       const buckets = [[], [], [], []];
       for (let i = a; i < b; i++) {
         const dy = pile[i] - pile[i + 1];
@@ -403,7 +403,7 @@ export default {
       ctx.globalAlpha = knife.a;
       const inSand = x < right - 1e-4;
       const low = inSand ? Math.min(tip, -1) : tip;
-      // 刀子在沙磚上方時，頂面落下一條淡淡的影子
+      // When the knife is above the block, a faint shadow falls on the top face
       if (inSand && cutting == null && tip < -1.02) {
         const [ax, ay] = P(x, -1, 0), [bx, by] = P(x, -1, 1);
         ctx.beginPath();
@@ -428,7 +428,7 @@ export default {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.stroke();
       if (low === tip) {
-        // 刀口的斜磨面
+        // Bevel on the knife edge
         quad([P(x, tip - 0.07, -0.03), P(x, tip, -0.03), P(x, tip, 1.03), P(x, tip - 0.07, 1.03)]);
         ctx.fillStyle = 'rgba(235,238,236,0.35)';
         ctx.fill();
@@ -438,7 +438,7 @@ export default {
         ctx.strokeStyle = 'rgba(255,255,255,0.7)';
         ctx.stroke();
       }
-      // 木柄
+      // Wooden handle
       const hw = 0.035, hh = 0.11, z0 = 0.06, z1 = 0.94;
       quad([P(x + hw, top - hh, z0), P(x + hw, top, z0), P(x + hw, top, z1), P(x + hw, top - hh, z1)]);
       ctx.fillStyle = '#5a3f2b';
@@ -468,7 +468,7 @@ export default {
       ctx.stroke();
     };
 
-    /* ---------- 更新 ---------- */
+    /* ---------- Update ---------- */
 
     const settle = () => {
       let moved = 0;
@@ -485,7 +485,7 @@ export default {
             moved += Math.abs(m);
           }
         }
-        // 尖角抹圓（只在曲率大的地方，總量不變）
+        // Round off sharp corners (only where curvature is high; the total amount stays the same)
         for (let i = 1; i < N - 1; i++) {
           if (wall(i - 1)) continue;
           const lap = pile[i - 1] + pile[i + 1] - 2 * pile[i];
@@ -519,7 +519,7 @@ export default {
           sl.vth += (1.5 + 10 * Math.sin(sl.th)) * dt;
           sl.th += sl.vth * dt;
           if (sl.phase === 'fall' && Math.random() < dt * 30) {
-            // 切面邊緣掉落的細沙
+            // Fine sand falling from the edges of the cut face
             const ly = -rand(0, 1), lz = rand(0, 1);
             const rx = sl.x - sl.pivot, c = Math.cos(sl.th), s = Math.sin(sl.th);
             spawn(sl.pivot + rx * c - ly * s, rx * s + ly * c, lz, rand(-0.1, 0.1), rand(0, 0.2), anyColor());

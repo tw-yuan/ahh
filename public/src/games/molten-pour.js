@@ -1,20 +1,20 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 熔融金屬澆鑄：按住拖曳讓坩堝傾斜，白熱的金屬液流進下方模具，冒煙、滋滋作響。
-// 灌滿的模具會慢慢由橘轉銀，接著自己打開，露出閃亮的金屬件。三個都脫模就完成。
+// Molten metal pour: press and drag to tilt the crucible. White-hot metal flows into the molds below, smoking and sizzling.
+// A full mold slowly turns from orange to silver, then opens by itself to show a shiny metal part. Done when all three parts are out of their molds.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const G = 36; // 模穴格點
-const FILL_TIME = 3.2; // 全開時灌滿一個模具的秒數
-const T0 = 0.5; // 開始倒出的傾角
+const G = 36; // Grid size of a mold cavity
+const FILL_TIME = 3.2; // Seconds to fill one mold at full pour
+const T0 = 0.5; // Tilt angle where pouring starts
 
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
-// 溫度 → 顏色：白熱、黃、橘、紅、暗紅、銀灰
+// Temperature → color: white-hot, yellow, orange, red, dark red, silver-gray
 const HEAT = [
   [0, [150, 154, 160]],
   [0.1, [118, 104, 100]],
@@ -38,7 +38,7 @@ const heatColor = (t) => {
 };
 const rgba = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
-// 模穴造型：單位正方形（-0.5–0.5）裡的路徑
+// Cavity shapes: paths inside the unit square (-0.5–0.5)
 const SHAPES = {
   star(p) {
     for (let i = 0; i <= 10; i++) {
@@ -100,23 +100,23 @@ function sprite(size, c, stops) {
 
 export default {
   id: 'molten-pour',
-  label: '熔融金屬澆鑄',
+  label: 'Molten metal',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9l15 4-3 12-13-4z"/><path d="M22 18c2 4 3 9 3 15" opacity=".6"/><path d="M8 37h32v6H8z"/><path d="M20 37l5-4 5 4" opacity=".5"/></svg>`,
 
   mount(stage, api) {
     const bottomPad = 20 + safeInsets().bottom;
-    const bg = makeCanvas(stage); // 背景、工作台、吊軌
-    const v = makeCanvas(stage); // 其他全部；接收指標
+    const bg = makeCanvas(stage); // Background, workbench, overhead rail
+    const v = makeCanvas(stage); // Everything else; receives pointer events
     const { ctx } = v;
     const steamSp = sprite(64, [232, 228, 222], [[0, 0.55], [0.5, 0.2], [1, 0]]);
     const glowSp = sprite(64, [255, 150, 60], [[0, 0.8], [0.4, 0.3], [1, 0]]);
 
-    /* ---------- 模具 ---------- */
+    /* ---------- Molds ---------- */
     const kinds = shuffle(Object.keys(SHAPES)).slice(0, 3);
     const molds = kinds.map((k, n) => {
       const unit = new Path2D();
       SHAPES[k](unit);
-      // 把造型畫進 G×G 小畫布，量出模穴格子
+      // Draw the shape onto a small G×G canvas and measure the cavity cells
       const cv = document.createElement('canvas');
       cv.width = cv.height = G;
       const g = cv.getContext('2d');
@@ -126,7 +126,7 @@ export default {
       const mask = new Uint8Array(G * G);
       const list = [];
       for (let i = 0; i < G * G; i++) if (a[i * 4 + 3] > 110) { mask[i] = 1; list.push(i); }
-      // 每個格子的鄰居數（邊緣冷得快）
+      // Neighbor count for each cell (edges cool faster)
       const edge = new Float32Array(G * G);
       for (const i of list) {
         const x = i % G;
@@ -138,7 +138,7 @@ export default {
         if (y < G - 1 && mask[i + G]) nb++;
         edge[i] = (4 - nb) / 4;
       }
-      // 金屬液落點：每一欄最靠近中線的模穴格
+      // Where the metal lands: the cavity cell closest to the center line in each column
       const entry = new Int32Array(G);
       for (let x = 0; x < G; x++) {
         let best = -1;
@@ -163,15 +163,15 @@ export default {
       };
     });
 
-    /* ---------- 版面 ---------- */
-    const stream = []; // 一節一節往下掉的金屬液
+    /* ---------- Layout ---------- */
+    const stream = []; // Molten metal falling in segments
     const puddles = [];
     const drops = [];
     const steams = [];
     let S = 100;
-    let yr = 0; // 吊軌
-    let py = 0; // 坩堝樞軸 y
-    let ym = 0; // 模具上表面中心
+    let yr = 0; // Overhead rail
+    let py = 0; // Crucible pivot y
+    let ym = 0; // Center of the mold's top surface
     let face = 0;
     let mw = 0;
     let mh = 0;
@@ -194,21 +194,21 @@ export default {
       const aw = v.w - 32;
       const ah = v.h - TOP - bottomPad;
       S = clamp(Math.min(aw / 3.4, ah / 2.9), 70, 200);
-      const C = clamp(ah / (S * 4.4), 1, 1.5); // 直式畫面空間多，坩堝放大
+      const C = clamp(ah / (S * 4.4), 1, 1.5); // Portrait screens have more room, so the crucible is drawn larger
       mw = S;
       mh = S * 0.8;
       face = S * 0.17;
       cw = S * 0.66 * C;
       ch = S * 0.7 * C;
       const rod = ch * 0.42 + S * 0.16;
-      const front = S * 0.32; // 模具前面留給溢出來的金屬
+      const front = S * 0.32; // Space in front of the molds for overflowing metal
       const L = clamp(ah - (rod + ch * 0.58 + mh + face + front + S * 0.1), S * 0.55, S * 2.6);
       const total = rod + ch * 0.58 + L + mh + face + front;
       yr = Math.max(TOP - 8, TOP + (ah - total) * 0.4);
       py = yr + rod;
       ym = py + ch * 0.58 + L + mh / 2;
       floorY = ym + face;
-      // 轉向：台面上的金屬跟著模具一起縮放、搬位置
+      // On rotation: metal on the bench scales and moves along with the molds
       if (lastS) {
         const k = S / lastS;
         for (const p of puddles) {
@@ -248,13 +248,13 @@ export default {
       const W = bg.w;
       const H = bg.h;
       bg.clear();
-      // 昏暗的鑄造間
+      // Dim foundry
       const wall = g.createLinearGradient(0, 0, 0, H);
       wall.addColorStop(0, '#191715');
       wall.addColorStop(1, '#100f0e');
       g.fillStyle = wall;
       g.fillRect(0, 0, W, H);
-      // 工作台：深色鋼板，模具放在上面
+      // Workbench: a dark steel plate with the molds on top
       const top = ym - mh * 0.5 - S * 0.28;
       const bot = ym + mh * 0.5 + face + S * 0.32;
       const plate = g.createLinearGradient(0, top, 0, bot);
@@ -271,7 +271,7 @@ export default {
       g.fillRect(0, bot, W, S * 0.12);
       g.fillStyle = 'rgba(255,236,210,0.07)';
       g.fillRect(0, bot, W, 1);
-      // 鋼板上的刮痕
+      // Scratches on the steel plate
       g.strokeStyle = 'rgba(255,240,220,0.025)';
       g.lineWidth = 1;
       for (let i = 0; i < 40; i++) {
@@ -282,7 +282,7 @@ export default {
         g.lineTo(x + 20 + (i % 7) * 9, y + ((i % 3) - 1) * 2);
         g.stroke();
       }
-      // 吊軌
+      // Overhead rail
       const bh = Math.max(6, S * 0.07);
       const rail = g.createLinearGradient(0, yr - bh, 0, yr);
       rail.addColorStop(0, '#4a4640');
@@ -293,7 +293,7 @@ export default {
       g.fillRect(0, yr - bh, W, 1);
     };
 
-    /* ---------- 坩堝 ---------- */
+    /* ---------- Crucible ---------- */
     const crucible = { x: 0, tx: 0, vx: 0, th: 0, tth: 0, vth: 0, init: false };
     const rot = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
     const lipLocal = () => [cw * 0.5 + S * 0.05, -ch * 0.42 - S * 0.02];
@@ -325,7 +325,7 @@ export default {
       const { x, th } = crucible;
       const tw = cw / 2;
       const t = -ch * 0.42;
-      // 吊架：台車 + 直桿
+      // Hanger: trolley + vertical rod
       ctx.fillStyle = '#35312c';
       ctx.fillRect(x - S * 0.14, yr - S * 0.02, S * 0.28, S * 0.1);
       ctx.fillStyle = 'rgba(255,240,220,0.1)';
@@ -346,7 +346,7 @@ export default {
       ctx.translate(x, py);
       ctx.rotate(th);
       const body = bodyPath();
-      // 剛出爐的坩堝：底部還透著紅光
+      // Fresh from the furnace: the bottom of the crucible still glows red
       const bgr = ctx.createLinearGradient(0, t, 0, ch * 0.58);
       bgr.addColorStop(0, '#46403c');
       bgr.addColorStop(0.5, '#2e2926');
@@ -368,7 +368,7 @@ export default {
       ctx.fillStyle = hot;
       ctx.fill(body);
       ctx.globalCompositeOperation = 'source-over';
-      // 鐵箍與樞軸螺栓
+      // Iron bands and pivot bolts
       ctx.fillStyle = '#2c2925';
       ctx.fillRect(-tw * 0.93, -S * 0.04, tw * 1.86, S * 0.08);
       ctx.fillStyle = 'rgba(255,240,220,0.12)';
@@ -380,7 +380,7 @@ export default {
       ctx.strokeStyle = '#1c1a17';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      // 鍋口：發光的金屬液面
+      // Crucible mouth: glowing surface of molten metal
       const ry = Math.max(3, cw * 0.13);
       ctx.beginPath();
       ctx.ellipse(0, t, tw, ry, 0, 0, TAU);
@@ -397,13 +397,13 @@ export default {
       melt.addColorStop(1, '#ff8a2a');
       ctx.fillStyle = melt;
       ctx.fill();
-      // 液面上的亮紋
+      // Bright streaks on the metal surface
       ctx.strokeStyle = 'rgba(255,255,240,0.6)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.ellipse(-tw * 0.1 + Math.sin(time * 1.3) * tw * 0.08, t + 1, tw * 0.45, ry * 0.3, 0, Math.PI * 1.1, Math.PI * 1.8);
       ctx.stroke();
-      // 鍋嘴
+      // Spout
       const [lx, ly] = lipLocal();
       ctx.beginPath();
       ctx.moveTo(tw - S * 0.05, t - ry * 0.6);
@@ -413,7 +413,7 @@ export default {
       ctx.fillStyle = '#3e3530';
       ctx.fill();
       ctx.restore();
-      // 鍋口上方的熱光
+      // Heat glow above the crucible mouth
       ctx.globalCompositeOperation = 'lighter';
       const [ox, oy] = rot(0, t, th);
       const gr = ch * (0.9 + flow * 0.4);
@@ -423,10 +423,10 @@ export default {
       ctx.globalCompositeOperation = 'source-over';
     };
 
-    /* ---------- 金屬液 ---------- */
+    /* ---------- Molten metal ---------- */
     let seg = 0;
     let wasFlow = false;
-    let impactFlow = 0; // 這一幀落進模具／地上的量
+    let impactFlow = 0; // Amount landing in a mold or on the floor this frame
     let impactX = 0;
     let impactY = 0;
 
@@ -443,7 +443,7 @@ export default {
 
     const addPuddle = (x, y, vol) => {
       let p = puddles.find((q) => Math.abs(q.x - x) < q.r * 0.9 && Math.abs(q.y - y) < S * 0.12);
-      // 太大了就往旁邊再流出一灘
+      // If the puddle is too big, spill a new one beside it
       if (p && p.r >= S * 0.26) {
         x = p.x + (x >= p.x ? 1 : -1) * p.r * 1.3;
         y += rand(-2, 4);
@@ -470,7 +470,7 @@ export default {
       m.dirty = true;
     };
 
-    // 金屬液在模穴裡攤開：格子要先滿到一半才會往旁邊流，所以看得到一道往外推的前緣
+    // Molten metal spreads in the cavity: a cell must be half full before it flows sideways, so a visible front pushes outward
     const spread = (m, iters) => {
       const { amt, heat, dA, dH, list, mask } = m;
       for (let k = 0; k < iters; k++) {
@@ -520,7 +520,7 @@ export default {
       m.hot = hs / m.cap;
     };
 
-    // 把模穴格點畫成小圖：前緣半透明、顏色看溫度
+    // Render the cavity grid into a small image: the front is semi-transparent, and color follows temperature
     const paintMold = (m) => {
       const d = m.data.data;
       const { amt, heat, list } = m;
@@ -538,7 +538,7 @@ export default {
       m.ictx.putImageData(m.data, 0, 0);
     };
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let snd = null;
     const initSound = () => {
       if (snd) return;
@@ -591,7 +591,7 @@ export default {
       snd.live++;
       s.onended = () => { snd.live--; g.disconnect(); };
     };
-    // 脫模的「叮～」：不諧和的分音、長長的尾巴
+    // The "ding" when a part leaves the mold: inharmonic partials and a long tail
     const ting = (f0) => {
       if (!snd || snd.ac.state !== 'running') return;
       const { ac } = snd;
@@ -621,7 +621,7 @@ export default {
       s.stop(t + 0.03);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let pid = null;
     let downY = 0;
     let removeHint = null;
@@ -662,16 +662,16 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 繪製模具 ---------- */
+    /* ---------- Drawing molds ---------- */
     const drawMoldBlock = (m) => {
       const x0 = m.x - mw / 2;
       const y0 = m.y - mh / 2;
-      // 影子
+      // Shadow
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.beginPath();
       ctx.roundRect(x0 + S * 0.04, y0 + S * 0.08, mw, mh + face, S * 0.06);
       ctx.fill();
-      // 正面
+      // Front face
       const fr = ctx.createLinearGradient(0, y0 + mh, 0, y0 + mh + face);
       fr.addColorStop(0, '#2a2a2b');
       fr.addColorStop(1, '#1a1a1b');
@@ -679,7 +679,7 @@ export default {
       ctx.beginPath();
       ctx.roundRect(x0, y0 + mh * 0.5, mw, mh * 0.5 + face, S * 0.05);
       ctx.fill();
-      // 上表面
+      // Top surface
       const tp = ctx.createLinearGradient(x0, y0, x0 + mw, y0 + mh);
       tp.addColorStop(0, '#5a5a5c');
       tp.addColorStop(0.5, '#454547');
@@ -694,7 +694,7 @@ export default {
       ctx.moveTo(x0 + S * 0.05, y0 + 0.5);
       ctx.lineTo(x0 + mw - S * 0.05, y0 + 0.5);
       ctx.stroke();
-      // 模穴：往下凹，上緣暗、下緣受光
+      // Cavity: recessed, dark at the top edge and lit at the bottom edge
       ctx.save();
       ctx.clip(m.path, 'evenodd');
       ctx.fillStyle = '#1b1b1c';
@@ -717,14 +717,14 @@ export default {
       const bh = mh * 0.92 * 0.86;
       const x0 = m.x - bw / 2;
       const y0 = m.y - bh / 2;
-      // 格點的 (0,0) 對應單位方塊的 -0.5/0.92
+      // Grid (0,0) maps to -0.5/0.92 of the unit square
       const gw = bw / 0.92;
       const gh = bh / 0.92;
       ctx.save();
       ctx.clip(m.path, 'evenodd');
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(m.img, m.x - gw / 2, m.y - gh / 2, gw, gh);
-      // 冷卻後的金屬光澤
+      // Metallic sheen after cooling
       const solid = smooth(0.25, 0.05, m.avgT) * (m.total > m.cap * 0.5 ? 1 : 0.4);
       if (solid > 0.01 && m.total > 0) {
         ctx.globalCompositeOperation = 'source-atop';
@@ -737,14 +737,14 @@ export default {
         ctx.globalCompositeOperation = 'source-over';
       }
       ctx.restore();
-      // 熱金屬的光暈
+      // Glow of hot metal
       if (m.hot > 0.05) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = clamp(m.hot * 0.55, 0, 0.55);
         ctx.drawImage(glowSp, m.x - mw * 0.8, m.y - mh * 0.8, mw * 1.6, mh * 1.6);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
-        // 液面的一道反光，跟著液面輕輕晃
+        // A reflection on the liquid surface that sways gently with it
         if (m.avgT > 0.35 && m.total > m.cap * 0.3) {
           ctx.save();
           ctx.clip(m.path, 'evenodd');
@@ -759,7 +759,7 @@ export default {
       }
     };
 
-    // 脫模後的金屬件：銀色漸層、斜角、掃光
+    // Metal part after leaving the mold: silver gradient, bevel, sweeping highlight
     const drawPart = (m, lift, scale, shine) => {
       ctx.save();
       ctx.translate(m.x, m.y - lift);
@@ -782,7 +782,7 @@ export default {
       ctx.fill(m.path, 'evenodd');
       ctx.save();
       ctx.clip(m.path, 'evenodd');
-      // 斜角：上緣亮、下緣暗
+      // Bevel: bright top edge, dark bottom edge
       ctx.lineWidth = S * 0.06;
       ctx.strokeStyle = 'rgba(40,44,50,0.55)';
       ctx.save();
@@ -808,7 +808,7 @@ export default {
       ctx.lineWidth = 1;
       ctx.stroke(m.path);
       if (m.kind === 'leaf') {
-        // 葉脈：壓在金屬件上的細溝
+        // Leaf veins: thin grooves pressed into the metal part
         const k = mw * 0.92 * 0.86;
         const kh = mh * 0.92 * 0.86;
         const X = (u) => m.x + u * k;
@@ -853,12 +853,12 @@ export default {
       api.haptic(12);
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     let time = 0;
     const stopLoop = loop((dt) => {
       time += dt;
       const c = crucible;
-      // 坩堝跟著手走、傾斜；放開就回正
+      // The crucible follows the hand and tilts; it returns upright on release
       const kx = 90;
       c.vx += ((c.tx - c.x) * kx - c.vx * 2 * Math.sqrt(kx)) * dt;
       c.x += c.vx * dt;
@@ -867,7 +867,7 @@ export default {
       c.th += c.vth * dt;
       const flow = clamp((c.th - T0) / 1.1, 0, 1) ** 1.1;
 
-      // 從鍋嘴倒出
+      // Pour from the spout
       if (flow > 0.01) {
         if (!wasFlow) seg++;
         const [lx, ly] = lipWorld();
@@ -896,11 +896,11 @@ export default {
             deposit(m, p.x, p.q);
             if (Math.random() < 0.35) splash(p.x, hitY, 1);
           } else if (m && m.state !== 'done' && m.state !== 'open') {
-            // 已經滿了：溢出來，流到模具前面的台面上
+            // Already full: overflow onto the bench in front of the mold
             addPuddle(p.x + rand(-4, 4), m.y + mh / 2 + face + S * 0.06, p.q * 0.6);
             if (Math.random() < 0.5) splash(p.x, hitY, 2);
           } else if (m) {
-            // 倒在做好的金屬件上：流到它前面
+            // Poured onto a finished metal part: flow to the bench in front of it
             addPuddle(p.x + rand(-4, 4), m.y + mh * 0.48, p.q * 0.6);
             if (Math.random() < 0.5) splash(p.x, hitY, 2);
           } else {
@@ -911,7 +911,7 @@ export default {
       }
       while (stream.length > 120) stream.shift();
 
-      // 模具：攤開、冷卻、打開
+      // Molds: spread, cool, open
       for (const m of molds) {
         if (m.state === 'fill' || m.state === 'cool') {
           spread(m, 6);
@@ -941,9 +941,9 @@ export default {
         } else if (m.state === 'done') m.t += dt;
       }
 
-      // 台面上的金屬液慢慢冷掉
+      // Metal on the bench slowly cools
       for (const p of puddles) p.heat *= Math.exp(-dt * 0.45);
-      // 水蒸氣：熱的地方冒白煙
+      // Steam: white smoke rises where it is hot
       let hotArea = 0;
       for (const m of molds) if (m.state === 'fill' || m.state === 'cool') hotArea += m.hot;
       for (const p of puddles) hotArea += p.heat * p.vol * 2;
@@ -954,7 +954,7 @@ export default {
       }
       while (steams.length > 40) steams.shift();
 
-      // 聲音
+      // Sound
       if (snd) {
         const now = snd.ac.currentTime;
         const sz = clamp(impactFlow * 1.6 + hotArea * 0.45, 0, 1);
@@ -966,9 +966,9 @@ export default {
         while (n-- > 0) crackle(0.04 + 0.2 * Math.random() ** 3);
       }
 
-      /* 畫 */
+      /* Draw */
       v.clear();
-      // 地上的熱光
+      // Heat glow on the floor
       if (impactFlow > 0 || hotArea > 0.05) {
         ctx.globalCompositeOperation = 'lighter';
         const a = clamp(impactFlow * 0.8 + hotArea * 0.12, 0, 0.6);
@@ -1013,15 +1013,15 @@ export default {
           ctx.globalCompositeOperation = 'source-over';
         }
       };
-      // 台面上的金屬：模具後面的先畫
+      // Metal on the bench: draw the parts behind the molds first
       for (const p of puddles) if (p.y < ym + mh * 0.3) drawPuddle(p);
-      // 模具
+      // Molds
       for (const m of molds) {
         if (m.state === 'open' || m.state === 'done') {
           const q = m.state === 'open' ? m.t / 0.95 : 1;
           const knock = m.state === 'open' && m.t < 0.16 && !reducedMotion ? Math.sin(m.t * 90) * S * 0.015 * (1 - m.t / 0.16) : 0;
           const e = ease.outCubic(clamp((q - 0.17) / 0.83, 0, 1));
-          // 兩半往左右分開、淡出
+          // The two halves slide apart to the left and right and fade out
           if (e < 1) {
             for (const side of [-1, 1]) {
               ctx.save();
@@ -1045,7 +1045,7 @@ export default {
         }
       }
       for (const p of puddles) if (p.y >= ym + mh * 0.3) drawPuddle(p);
-      // 金屬液柱
+      // Stream of molten metal
       const segs = new Map();
       for (const p of stream) {
         if (!segs.has(p.seg)) segs.set(p.seg, []);
@@ -1075,9 +1075,9 @@ export default {
         ctx.lineWidth = w * 0.42;
         ctx.stroke(path);
       }
-      // 坩堝
+      // Crucible
       drawCrucible(time, flow);
-      // 濺起的金屬滴
+      // Splashing metal droplets
       for (let i = drops.length - 1; i >= 0; i--) {
         const d = drops[i];
         d.t += dt;
@@ -1092,7 +1092,7 @@ export default {
         ctx.arc(d.x, d.y, Math.max(1, S * 0.012), 0, TAU);
         ctx.fill();
       }
-      // 白煙
+      // White smoke
       for (let i = steams.length - 1; i >= 0; i--) {
         const s = steams[i];
         s.t += dt;

@@ -1,7 +1,7 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 立體果凍貼紙：底紙上 8 枚鼓鼓、亮晶晶的貼紙。撕起來（黏膠聲）、拖到筆記本任何地方貼上（噗），
-// 再按一下會壓扁又鼓回來（吱）。貼哪裡、疊著貼都可以；8 枚都撕下來貼過一次就完成。
+// Puffy stickers: 8 puffy, glittery stickers on a backing sheet. Peel one off (sticky crackle), drag it anywhere on the notebook to stick it down (plop),
+// then press it again to squash it flat and let it puff back up (squeak). Stick them anywhere, even overlapping; the game finishes once all 8 have been peeled off and stuck down once.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
@@ -11,10 +11,10 @@ const COLORS = ['#f07fa0', '#f3cf55', '#6fbfe6', '#79d3b0', '#b48ee0', '#f5a36a'
 const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mix = (c, d, t) => c.map((x, i) => Math.round(lerp(x, d[i], t)));
 const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-// 加深但保持色相（黃色不會變成土色）
+// Darken while keeping the hue (so yellow doesn't turn muddy brown)
 const deep = (c, k) => [Math.round(c[0] * (1 - 0.15 * k)), Math.round(c[1] * (1 - 0.3 * k)), Math.round(c[2] * (1 - 0.2 * k))];
 
-/* ---------- 形狀（中心在原點，大小約 S） ---------- */
+/* ---------- Shapes (centered at the origin, about S in size) ---------- */
 
 function roundPoly(p, pts, r) {
   const n = pts.length;
@@ -106,7 +106,7 @@ function shapePath(kind, S) {
   return p;
 }
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let nbuf = null;
 const ready = () => {
@@ -142,7 +142,7 @@ const filt = (ac, type, f, q = 0.7) => {
   return b;
 };
 const sound = {
-  // 撕起貼紙：雜訊被 30–60Hz 的方波調變，黏膠一格一格放開的「滋」
+  // Peeling a sticker: noise modulated by a 30–60 Hz square wave, the crackle of adhesive letting go bit by bit
   peel() {
     const ac = ready();
     if (!ac) return;
@@ -162,7 +162,7 @@ const sound = {
     noiseSrc(ac, t, dur).connect(filt(ac, 'bandpass', 1700, 0.8)).connect(am).connect(env(ac, t, 0.02, 0.5, dur));
     noiseSrc(ac, t, 0.06).connect(filt(ac, 'highpass', 3000)).connect(env(ac, t + dur * 0.7, 0.002, 0.12, 0.05));
   },
-  // 貼上：低通的「噗」
+  // Sticking down: a low-passed plop
   stick(gain = 1) {
     const ac = ready();
     if (!ac) return;
@@ -175,14 +175,14 @@ const sound = {
     o.start(t);
     o.stop(t + 0.15);
   },
-  // 壓下去：軟軟的悶聲
+  // Pressing down: a soft, muffled thud
   squish() {
     const ac = ready();
     if (!ac) return;
     const t = ac.currentTime;
     noiseSrc(ac, t, 0.08).connect(filt(ac, 'lowpass', 700)).connect(env(ac, t, 0.01, 0.35, 0.06));
   },
-  // 放開鼓回來：橡膠的「吱」
+  // Releasing as it puffs back up: a rubbery squeak
   squeak() {
     const ac = ready();
     if (!ac) return;
@@ -213,7 +213,7 @@ const sound = {
 
 export default {
   id: 'puffy-stickers',
-  label: '立體果凍貼紙',
+  label: 'Puffy stickers',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"/><path d="M33 42c-5-3.3-9-6.6-9-10.6 0-2.6 2-4.4 4.4-4.4 1.9 0 3.6 1.1 4.6 2.8 1-1.7 2.7-2.8 4.6-2.8 2.4 0 4.4 1.8 4.4 4.4 0 4-4 7.3-9 10.6z" opacity=".6"/><path d="M14.5 13.5l1.5-1" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -276,7 +276,7 @@ export default {
       return [c, g];
     };
 
-    /* ---------- 貼紙精靈圖 ---------- */
+    /* ---------- Sticker sprites ---------- */
 
     const renderSticker = (st) => {
       const path = paths[st.kind];
@@ -285,7 +285,7 @@ export default {
       g.translate(size / 2, size / 2);
       const col = st.col;
       const b = S * 0.055;
-      // 白色模切邊
+      // White die-cut border
       g.lineJoin = 'round';
       g.strokeStyle = '#fbf8f2';
       g.lineWidth = b * 2;
@@ -298,7 +298,7 @@ export default {
       g.globalCompositeOperation = 'destination-over';
       g.stroke(path);
       g.restore();
-      // 果凍本體
+      // Jelly body
       g.save();
       g.clip(path);
       const rg = g.createRadialGradient(-S * 0.12, -S * 0.14, S * 0.02, 0, 0, S * 0.56);
@@ -307,7 +307,7 @@ export default {
       rg.addColorStop(1, css(deep(col, 1)));
       g.fillStyle = rg;
       g.fillRect(-S, -S, S * 2, S * 2);
-      // 裡面的小圖案
+      // Small design inside
       const light = css(mix(col, [255, 255, 255], 0.6), 0.75);
       g.fillStyle = light;
       if (st.kind === 'heart' || st.kind === 'star' || st.kind === 'sparkle') {
@@ -348,7 +348,7 @@ export default {
           g.fill();
         }
       }
-      // 亮片
+      // Glitter
       for (let i = 0; i < 26; i++) {
         const r = rand(0.006, 0.016) * S;
         g.beginPath();
@@ -356,13 +356,13 @@ export default {
         g.fillStyle = Math.random() < 0.6 ? `rgba(255,255,255,${rand(0.4, 0.9)})` : css(mix(col, [255, 240, 200], 0.7), rand(0.5, 0.9));
         g.fill();
       }
-      // 圓頂邊緣比較深（樹脂比較厚）
+      // The dome is darker near the edges (the resin is thicker there)
       g.filter = `blur(${Math.max(1, S * 0.04)}px)`;
       g.lineWidth = S * 0.14;
       g.strokeStyle = css(deep(col, 1.6), 0.5);
       g.stroke(path);
       g.filter = 'none';
-      // 大片柔和的反光 + 一點銳利的亮點 + 右下的邊緣光
+      // A broad soft reflection + a small sharp highlight + a rim light at the bottom right
       const hx = -S * 0.15;
       const hy = -S * 0.18;
       const hg = g.createRadialGradient(hx, hy, 0, hx, hy, S * 0.26);
@@ -387,7 +387,7 @@ export default {
       g.restore();
       st.sprite = c;
       st.size = size;
-      // 影子
+      // Shadow
       const [sc, sg] = off(size, size);
       sg.translate(size / 2, size / 2);
       sg.filter = `blur(${Math.max(1.5, S * 0.045)}px)`;
@@ -399,7 +399,7 @@ export default {
       st.shadow = sc;
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
@@ -419,7 +419,7 @@ export default {
         sheet = { x: ax, y: ay + 4, w: sw, h: ah - 8 };
         page = { x: ax + sw + gap, y: ay, w: aw - sw - gap, h: ah };
       }
-      // 頁面別太寬，置中
+      // Keep the page from getting too wide, and center it
       if (page.w > page.h * 1.5) {
         const nw = page.h * 1.5;
         page.x += (page.w - nw) / 2;
@@ -477,7 +477,7 @@ export default {
       lamp.addColorStop(1, 'rgba(0,0,0,0.3)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, v.w, v.h);
-      // 筆記本頁面：米色方眼點、線圈
+      // Notebook page: beige dot grid, spiral binding
       const P = page;
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.5)';
@@ -507,7 +507,7 @@ export default {
         }
       }
       g.restore();
-      // 線圈（直式在上緣，橫式在左緣）
+      // Spiral binding (along the top edge in portrait, the left edge in landscape)
       const holes = portrait ? Math.floor(P.w / 26) : Math.floor(P.h / 26);
       for (let i = 0; i < holes; i++) {
         const t = (i + 0.5) / holes;
@@ -527,7 +527,7 @@ export default {
         g.fillStyle = mg;
         g.fill();
       }
-      // 貼紙底紙：亮面的粉紫色卡紙，上緣一個掛孔
+      // Sticker backing sheet: glossy lilac card with a hang hole at the top
       const Q = sheet;
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.45)';
@@ -558,7 +558,7 @@ export default {
       base = c;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const showHint = () => {
       removeHint?.();
@@ -605,14 +605,14 @@ export default {
       held = null;
       const inside = (r) => st.x > r.x && st.x < r.x + r.w && st.y > r.y && st.y < r.y + r.h;
       const type = inside(page) ? 'page' : inside(sheet) ? 'sheet' : 'desk';
-      // 貼在畫面外的拉回來一點
+      // Pull stickers placed off screen back in a little
       st.x = clamp(st.x, S * 0.3, v.w - S * 0.3);
       st.y = clamp(st.y, S * 0.3, v.h - S * 0.3);
       const r = surfRect(type);
       st.surf = { type, u: (st.x - r.x) / r.w, v: (st.y - r.y) / r.h };
       st.state = 'placed';
       st.liftT = 0;
-      st.sqv -= 6; // 啪地貼上去壓扁一下
+      st.sqv -= 6; // Squash briefly as it slaps down
       st.used = true;
       st.dvx *= 0.3;
       st.dvy *= 0.3;
@@ -642,7 +642,7 @@ export default {
         if (!st) return;
         if (st.state === 'sheet') startHold(st, p);
         else if (st.state === 'placed') {
-          // 先當成「壓一下」，拖動超過一點點才撕起來
+          // Treat it as a press at first; peel it up only after the drag moves a little
           press = { st, x: p.x, y: p.y };
           st.sqT = -0.16;
           toTop(st);
@@ -673,7 +673,7 @@ export default {
           const st = press.st;
           press = null;
           st.sqT = 0;
-          st.sqv += 9; // 鼓回來
+          st.sqv += 9; // Puff back up
           st.shine = 0;
           sound.squeak();
           api.haptic([6, 30, 8]);
@@ -684,7 +684,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawSlot = (i) => {
       const s = slots[i];
@@ -696,7 +696,7 @@ export default {
       ctx.strokeStyle = 'rgba(80,50,90,0.2)';
       ctx.stroke(paths[stickers[i].kind]);
       ctx.lineWidth = S * 0.11;
-      ctx.strokeStyle = ctx.fillStyle = '#e9e2ee'; // 不透明，組合形狀內部的弧線才不會透出來
+      ctx.strokeStyle = ctx.fillStyle = '#e9e2ee'; // Opaque, so the arcs inside compound shapes don't show through
       ctx.stroke(paths[stickers[i].kind]);
       ctx.fill(paths[stickers[i].kind]);
       ctx.restore();
@@ -714,7 +714,7 @@ export default {
         ctx.rotate(-ang + st.rot);
         ctx.scale(sc * (1 - sq * 0.45), sc * (1 + sq));
       };
-      // 影子：拿起來時影子變遠變淡
+      // Shadow: when lifted, it moves farther away and gets lighter
       const so = 2 + 12 * lift;
       ctx.save();
       ctx.globalAlpha = 0.42 - 0.16 * lift;
@@ -726,7 +726,7 @@ export default {
       ctx.translate(st.x, st.y - 3 * lift);
       tf();
       ctx.drawImage(st.sprite, -st.size / 2, -st.size / 2, st.size, st.size);
-      // 壓實後掠過一道光
+      // A streak of light sweeps across after it is pressed down
       if (st.shine >= 0 && st.shine <= 1 && !reducedMotion) {
         ctx.clip(paths[st.kind]);
         const x = lerp(-S * 0.7, S * 0.7, ease.inOutSine(st.shine));
@@ -761,13 +761,13 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       let busy = !!held || !!press;
       const h = Math.min(dt, 1 / 30) / 2;
       for (const st of stickers) {
-        // 拿著時跟著手指，略帶延遲；變形跟著速度，停下來會抖兩下
+        // While held, it follows the finger with a slight lag; it deforms with speed and jiggles a couple of times when it stops
         if (st === held) {
           const k = 1 - Math.exp(-dt * 28);
           st.x = lerp(st.x, st.tx, k);

@@ -1,21 +1,21 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 踩落葉：手指掃過或點，乾葉子碎成碎屑往外飛散，每片都有一串密集的脆響。全部踩碎就完成。
-// 葉子先畫成幾種精靈圖（形狀 × 顏色）重複使用；完整的葉子畫在一張圖層，碎屑落定後烙進另一張圖層。
+// Crunchy leaves: swipe or tap, and dry leaves break into crumbs that scatter outward, each with a burst of dense crunching. Crush them all to finish.
+// Leaves are pre-drawn as a few reusable sprites (shape × color). Whole leaves go on one layer; crumbs are baked into another layer once they settle.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const GRAV = 1100;
 
-// [底色, 邊緣深色, 葉脈]
+// [base, dark edge, veins]
 const COLORS = [
-  [[196, 70, 42], [118, 34, 22], [236, 150, 110]], // 楓紅
-  [[214, 116, 44], [132, 58, 22], [244, 180, 120]], // 橘
-  [[222, 166, 58], [146, 94, 26], [246, 212, 140]], // 琥珀
-  [[218, 182, 70], [150, 112, 30], [246, 226, 150]], // 銀杏黃
-  [[162, 88, 46], [92, 44, 22], [214, 152, 106]], // 褐
-  [[178, 52, 40], [100, 24, 20], [228, 128, 106]], // 深紅
-  [[170, 128, 62], [98, 70, 30], [214, 184, 124]], // 枯黃
+  [[196, 70, 42], [118, 34, 22], [236, 150, 110]], // maple red
+  [[214, 116, 44], [132, 58, 22], [244, 180, 120]], // orange
+  [[222, 166, 58], [146, 94, 26], [246, 212, 140]], // amber
+  [[218, 182, 70], [150, 112, 30], [246, 226, 150]], // ginkgo yellow
+  [[162, 88, 46], [92, 44, 22], [214, 152, 106]], // brown
+  [[178, 52, 40], [100, 24, 20], [228, 128, 106]], // crimson
+  [[170, 128, 62], [98, 70, 30], [214, 184, 124]], // withered yellow
 ];
 const TYPES = ['maple', 'maple7', 'ginkgo', 'oak', 'ovate'];
 const TYPE_COLORS = {
@@ -26,10 +26,10 @@ const TYPE_COLORS = {
   ovate: [2, 1, 4, 6],
 };
 
-/* ---------- 葉子形狀（單位大小，葉尖朝上，葉柄在下） ---------- */
+/* ---------- Leaf shapes (unit size, tip up, stem down) ---------- */
 
 function polarOutline(lobes, sinus, n, teeth, cy = 0.08) {
-  // lobes：[角度, 長度]（角度從正上方順時針），sinus 是兩裂片之間的凹處深度
+  // lobes: [angle, length] (angle measured clockwise from straight up); sinus is the depth of the notch between two lobes
   const key = [];
   for (let i = 0; i < lobes.length; i++) {
     key.push(lobes[i]);
@@ -67,7 +67,7 @@ function leafShape(type) {
     for (let i = 0; i <= 60; i++) {
       const a = -1.05 + (2.1 * i) / 60;
       let r = 0.56 + 0.018 * Math.sin(a * 11) + 0.008 * Math.sin(a * 37);
-      r -= 0.16 * Math.max(0, 1 - Math.abs(a) / 0.09); // 中間的缺口
+      r -= 0.16 * Math.max(0, 1 - Math.abs(a) / 0.09); // notch in the middle
       pts.push([bx + Math.sin(a) * r, by - Math.cos(a) * r]);
     }
     pts.push([0.04, by + 0.02], [-0.04, by + 0.02]);
@@ -78,7 +78,7 @@ function leafShape(type) {
   if (type === 'oak') {
     const left = [];
     for (let i = 0; i <= 50; i++) {
-      const t = i / 50; // 0 葉尖 → 1 葉基
+      const t = i / 50; // 0 = tip → 1 = base
       const env = Math.sin(Math.PI * Math.min(1, t * 1.08)) ** 0.8 * 0.27;
       const lobe = 0.55 + 0.45 * Math.abs(Math.sin(t * Math.PI * 4.5));
       left.push([-env * lobe, -0.5 + t * 0.92]);
@@ -91,7 +91,7 @@ function leafShape(type) {
     }
     return { pts: [...left, ...right], veins, base: [0, 0.42], stem: 0.1, pinnate: true };
   }
-  // 卵形、鋸齒邊（櫻、樺）
+  // Oval with serrated edges (cherry, birch)
   const left = [];
   for (let i = 0; i <= 50; i++) {
     const t = i / 50;
@@ -108,7 +108,7 @@ function leafShape(type) {
   return { pts: [...left, ...right], veins, base: [0, 0.4], stem: 0.12, pinnate: true };
 }
 
-/* ---------- 聲音：預先合成好幾段「一片葉子碎掉」的聲音 ---------- */
+/* ---------- Sound: pre-synthesize several clips of "one leaf crunching" ---------- */
 
 let crunchBufs = null;
 let voices = 0;
@@ -126,7 +126,7 @@ function makeCrunches(ac) {
     const d = buf.getChannelData(0);
     const pulses = Math.floor(rand(12, 30));
     for (let p = 0; p < pulses; p++) {
-      // 前面密、後面疏
+      // Dense at the start, sparse at the end
       const t0 = Math.min(dur - 0.02, -Math.log(1 - Math.random() * 0.98) * dur * 0.22);
       const amp = powerAmp();
       const f = rand(2000, 8000);
@@ -147,14 +147,14 @@ function makeCrunches(ac) {
         d[start + i] += y * amp * (1 - r) * 2.2;
       }
     }
-    // 一點低頻的「壓扁」聲當底
+    // A little low-frequency "squash" sound underneath
     let lp = 0;
     const bl = Math.floor(0.05 * sr);
     for (let i = 0; i < bl && i < len; i++) {
       lp += ((Math.random() * 2 - 1) - lp) * 0.06;
       d[i] += lp * 0.5 * (1 - i / bl) ** 2;
     }
-    // 一階高通濾掉直流與太低的悶聲，再正規化
+    // A first-order high-pass removes DC and overly low thuds; then normalize
     let px = 0;
     let py = 0;
     let peak = 0;
@@ -193,14 +193,14 @@ function playCrunch(gain, rate) {
 
 export default {
   id: 'leaf-crunch',
-  label: '踩落葉',
+  label: 'Crunchy leaves',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 40V27M22 27l-9-4 2-5-6-3 7-2-1-6 6 4 3-7 3 7 6-4-1 6 7 2-6 3 2 5z"/><path d="M33 38l3-3M38 40l1-4M30 43l4-1" opacity=".55"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    let S = 80; // 葉子基準大小
+    let S = 80; // base leaf size
     let foot = 26;
     let area = null;
     let ground = null;
@@ -211,7 +211,7 @@ export default {
     let sprites = [];
     let shapes = {};
     let leaves = [];
-    const crumbs = []; // 已落定的碎屑（版面改變時重畫）
+    const crumbs = []; // settled crumbs (redrawn when the layout changes)
     const frags = [];
     const dust = [];
     let left = 0;
@@ -235,7 +235,7 @@ export default {
       return [c, g];
     };
 
-    /* ---------- 葉子精靈圖 ---------- */
+    /* ---------- Leaf sprites ---------- */
 
     const pathOf = (g, pts, k) => {
       g.beginPath();
@@ -251,7 +251,7 @@ export default {
       const [c, g] = off(size, size);
       g.translate(size / 2, size / 2);
       const col = (a, m = 1, al = 1) => `rgba(${(a[0] * m) | 0},${(a[1] * m) | 0},${(a[2] * m) | 0},${al})`;
-      // 影子
+      // Shadow
       g.save();
       g.filter = 'blur(2.5px)';
       g.translate(S * 0.035, S * 0.06);
@@ -259,7 +259,7 @@ export default {
       g.fillStyle = 'rgba(10,6,3,0.45)';
       g.fill();
       g.restore();
-      // 葉柄
+      // Stem
       g.beginPath();
       g.moveTo(sh.base[0] * k, sh.base[1] * k);
       g.quadraticCurveTo(sh.base[0] * k + S * 0.03, (sh.base[1] + sh.stem * 0.6) * k, sh.base[0] * k - S * 0.02, (sh.base[1] + sh.stem) * k);
@@ -267,7 +267,7 @@ export default {
       g.lineWidth = Math.max(1.2, S * 0.022);
       g.lineCap = 'round';
       g.stroke();
-      // 葉面
+      // Leaf blade
       pathOf(g, sh.pts, k);
       const rg = g.createRadialGradient(0, 0, S * 0.04, 0, 0, S * 0.58);
       rg.addColorStop(0, col(base, 1.12));
@@ -277,7 +277,7 @@ export default {
       g.fill();
       g.save();
       g.clip();
-      // 斑點、乾枯的邊緣
+      // Spots and dried edges
       for (let i = 0; i < 7; i++) {
         const x = rand(-0.4, 0.4) * S;
         const y = rand(-0.4, 0.4) * S;
@@ -292,7 +292,7 @@ export default {
         g.fillStyle = Math.random() < 0.5 ? 'rgba(60,30,10,0.12)' : 'rgba(255,230,190,0.08)';
         g.fillRect(rand(-0.6, 0.6) * S, rand(-0.6, 0.6) * S, 1.2, 1.2);
       }
-      // 葉脈
+      // Veins
       const [bx, by] = sh.base;
       g.lineCap = 'round';
       const veinLine = (x0, y0, x1, y1, w, cx, cy) => {
@@ -322,7 +322,7 @@ export default {
           const x = bx + Math.sin(a) * r;
           const y = by - Math.cos(a) * r;
           veinLine(bx, by, x, y, a === 0 ? vw : vw * 0.8);
-          // 細的側脈
+          // Thin side veins
           for (const t of [0.35, 0.6]) {
             const mx = bx + (x - bx) * t;
             const my = by + (y - by) * t;
@@ -333,7 +333,7 @@ export default {
           }
         }
       }
-      // 捲曲的立體感：一側亮一側暗
+      // Curl shading: one side light, the other dark
       const lg = g.createLinearGradient(-S * 0.5, -S * 0.5, S * 0.5, S * 0.5);
       lg.addColorStop(0, 'rgba(255,240,210,0.16)');
       lg.addColorStop(0.5, 'rgba(255,240,210,0)');
@@ -345,7 +345,7 @@ export default {
       g.strokeStyle = col(edge, 0.75, 0.7);
       g.lineWidth = 0.8;
       g.stroke();
-      // 踩碎後的碎屑比較暗、比較乾
+      // Crushed crumbs look darker and drier
       const [dc, dg] = off(size, size);
       dg.setTransform(1, 0, 0, 1, 0, 0);
       dg.filter = 'brightness(0.8) saturate(0.85)';
@@ -353,7 +353,7 @@ export default {
       return { c, dark: dc, size, type, pts: sh.pts, hit: sh.pts.filter((_, i) => i % 4 === 0) };
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
@@ -384,7 +384,7 @@ export default {
       const count = Math.round(clamp((area.w * area.h * 1.6) / (S * S * 0.42), 26, 108));
       const list = [];
       for (let i = 0; i < count; i++) {
-        // 用簡單的最遠點取樣，鋪得均勻一點
+        // Simple farthest-point sampling for a more even spread
         let best = null;
         let bd = -1;
         for (let k = 0; k < 8; k++) {
@@ -418,7 +418,7 @@ export default {
       const [c, g] = off(v.w, v.h);
       g.fillStyle = '#2a231c';
       g.fillRect(0, 0, v.w, v.h);
-      // 泥土的顆粒（在低解析度畫好再放大）
+      // Soil grain (drawn at low res, then scaled up)
       const sw = Math.ceil(v.w / 3);
       const shh = Math.ceil(v.h / 3);
       const sm = document.createElement('canvas');
@@ -437,7 +437,7 @@ export default {
       sg.putImageData(img, 0, 0);
       g.imageSmoothingEnabled = true;
       g.drawImage(sm, 0, 0, v.w, v.h);
-      // 小石子與青苔
+      // Pebbles and moss
       for (let i = 0; i < (v.w * v.h) / 2200; i++) {
         const x = rand(0, v.w);
         const y = rand(0, v.h);
@@ -454,7 +454,7 @@ export default {
           g.fill();
         }
       }
-      // 暗角與一道斜斜的暖光
+      // Vignette and a slanted beam of warm light
       const lg = g.createRadialGradient(v.w * 0.35, v.h * 0.3, 0, v.w * 0.35, v.h * 0.3, Math.max(v.w, v.h) * 0.9);
       lg.addColorStop(0, 'rgba(255,200,140,0.08)');
       lg.addColorStop(0.6, 'rgba(0,0,0,0)');
@@ -488,7 +488,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 碎裂 ---------- */
+    /* ---------- Breaking ---------- */
 
     const inside = (pts, x, y) => {
       let c = false;
@@ -500,7 +500,7 @@ export default {
       return c;
     };
 
-    // 鋸齒狀的裂痕：每條邊切成三段、往兩側隨機抖
+    // Jagged cracks: split each edge into three segments and jitter them randomly to either side
     const jag = (poly) => {
       const out = [];
       for (let i = 0; i < poly.length; i++) {
@@ -520,7 +520,7 @@ export default {
     };
 
     const pieceShapes = (sp) => {
-      // 從葉子中心附近放射狀裂開：每個扇形切成內、中、外三圈，外圈再對半
+      // Cracks radiate from near the leaf center: each wedge splits into inner, middle, and outer rings, and the outer ring splits in half again
       const k = Math.floor(rand(7, 10));
       const cx = rand(-0.08, 0.08) * S;
       const cy = rand(-0.08, 0.08) * S;
@@ -542,7 +542,7 @@ export default {
         out.push([P(a0, r2[i]), P(a0, R), P(am, R), P(am, rm)]);
         out.push([P(am, rm), P(am, R), P(a1, R), P(a1, r2[j])]);
       }
-      // 完全落在葉子外面的空塊不要
+      // Skip empty pieces that fall completely outside the leaf
       const unit = sp.pts;
       return out
         .filter((poly) => {
@@ -571,7 +571,7 @@ export default {
           mx += x / poly.length;
           my += y / poly.length;
         }
-        // 碎片在世界座標的中心
+        // Fragment center in world coordinates
         const lx = mx * l.sc * l.flip;
         const ly = my * l.sc;
         const wx = l.x + lx * cos - ly * sin;
@@ -619,7 +619,7 @@ export default {
     };
 
     const leafHit = (l, x0, y0, x1, y1, r) => {
-      // 指尖掃過的線段和葉子外形（取樣點）的距離
+      // Distance between the fingertip's swipe segment and the leaf outline (sample points)
       const rad = S * 0.5 * l.sc;
       const dx = x1 - x0;
       const dy = y1 - y0;
@@ -648,7 +648,7 @@ export default {
       }
     };
 
-    /* ---------- 碎屑落定：烙進碎屑圖層 ---------- */
+    /* ---------- Settled crumbs: bake into the crumb layer ---------- */
 
     const drawFrag = (g, f, x, y, z, alpha, img = f.l.sp.c) => {
       const s = f.sc * (1 + z / 500);
@@ -672,7 +672,7 @@ export default {
       drawFrag(crumbCtx, f, x, y, 0, 0.97, f.l.sp.dark);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const offPointer = onPointer(v.canvas, {
       down(p) {
@@ -701,11 +701,11 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     let idle = 0;
     const stopLoop = loop((dt) => {
-      // 拖過地面的沙沙聲
+      // Rustle when dragging across the ground
       if (rustle) {
         const lv = last ? clamp(speed / 1600, 0, 1) : 0;
         rustle.set(lv > 0.02 && !finished ? 0.03 + 0.12 * Math.sqrt(lv) : 0, 2600 + 2400 * lv);
@@ -753,7 +753,7 @@ export default {
       ctx.drawImage(leafLayer, 0, 0, v.w, v.h);
       for (const f of frags) {
         if (f.z > 1) {
-          // 影子
+          // Shadow
           ctx.save();
           ctx.translate(f.x + f.z * 0.12, f.y + f.z * 0.2);
           ctx.beginPath();

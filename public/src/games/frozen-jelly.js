@@ -1,19 +1,19 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, shuffle, seeded, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 import { World, Vec2, Polygon, Chain, Edge } from '../../vendor/planck-1.5.1.mjs';
 
-// 冷凍果凍與碎冰：玻璃杯裡裝著彩色冷凍果凍塊和冰塊，點一下就「喀嚓」崩成幾塊、噴出冰晶，
-// 越點越碎；按住滑過去也能一路敲碎。全部變成碎冰晶後，杯子輕輕一亮。
+// Frozen jelly and crushed ice: a glass holds colorful frozen jelly cubes and ice cubes. Tap one and it cracks into pieces with a "crunch", spraying ice crystals;
+// more taps make smaller pieces, and you can hold and drag to keep smashing. Once everything is crushed into ice crystals, the glass lights up softly.
 
 const TOP = 76;
 const GRAV = 26;
 const STEP = 1 / 120;
-const IN_B = 1.85; // 杯內底部半寬（世界單位）
-const IN_T = 2.1; // 杯口半寬
-const IN_H = 3.9; // 杯內高
-const SMALL = 0.34; // 小於這個面積，一敲就整塊碎成冰晶
+const IN_B = 1.85; // Inner half-width at the bottom of the glass (world units)
+const IN_T = 2.1; // Half-width at the rim
+const IN_H = 3.9; // Inner height of the glass
+const SMALL = 0.34; // Pieces smaller than this area shatter into ice crystals in one hit
 const TAU = Math.PI * 2;
 
-/* ---------- 自訂合成 ---------- */
+/* ---------- Custom synthesis ---------- */
 let live = 0;
 const AC = () => { const a = audioContext(); return a.state === 'running' ? a : null; };
 const take = (sec) => { if (live >= 15) return false; live++; setTimeout(() => live--, sec * 1000 + 60); return true; };
@@ -53,7 +53,7 @@ function grain(a, t, f, q, peak, dur) {
   s.stop(t + dur + 0.02);
 }
 
-/* ---------- 幾何 ---------- */
+/* ---------- Geometry ---------- */
 const polyArea = (p) => {
   let s = 0;
   for (let i = 0; i < p.length; i++) {
@@ -92,7 +92,7 @@ function clipHalf(poly, ox, oy, nx, ny) {
   }
   return out;
 }
-// 杯內 y 高度的半寬（y 為負往上）
+// Inner half-width of the glass at height y (negative y is up)
 const halfW = (y) => lerp(IN_B, IN_T, clamp(-y / IN_H, 0, 1));
 
 const JELLY = [
@@ -118,7 +118,7 @@ function frostTex() {
 
 export default {
   id: 'frozen-jelly',
-  label: '冷凍果凍碎冰',
+  label: 'Frozen jelly',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10l3 30a3 3 0 0 0 3 2.5h18a3 3 0 0 0 3-2.5l3-30" opacity=".45"/><rect x="14" y="26" width="9" height="9" rx="2"/><rect x="24.5" y="23" width="9" height="9" rx="2" transform="rotate(12 29 27.5)"/><path d="M19 15l2.5 3.5M27 11v4.5M33 16l-2.5 3" opacity=".7"/></svg>`,
 
   mount(stage, api) {
@@ -168,7 +168,7 @@ export default {
     let shake = 0;
     let time = 0;
 
-    // 碎冰晶堆（離屏）
+    // Pile of crushed ice crystals (offscreen)
     const NC = 40;
     const H = new Float32Array(NC);
     const drawnH = new Float32Array(NC);
@@ -178,7 +178,7 @@ export default {
     let glassBack = null;
     let glassFront = null;
 
-    /* ---------- 塊 ---------- */
+    /* ---------- Pieces ---------- */
     const makePiece = (poly, x, y, ang, kind, col, gen) => {
       const area = Math.abs(polyArea(poly));
       const body = world.createDynamicBody({ position: Vec2(x, y), angle: ang, angularDamping: 0.6, linearDamping: 0.1 });
@@ -200,7 +200,7 @@ export default {
       return q.map(([x, y]) => ({ x: x * rand(0.94, 1.06), y: y * rand(0.94, 1.06), cut: false }));
     };
 
-    // 一開始的七塊：四塊果凍、三塊冰，先模擬落定
+    // The first seven pieces: four jelly, three ice; simulate them settling first
     {
       const list = shuffle(['j', 'j', 'j', 'j', 'i', 'i', 'i']);
       const cols = shuffle(JELLY);
@@ -215,7 +215,7 @@ export default {
     }
     const startArea = pieces.reduce((s, p) => s + p.area, 0);
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
     const renderGlass = () => {
       const dpr = v.dpr;
       const mk = () => {
@@ -245,7 +245,7 @@ export default {
         g.quadraticCurveTo(sx(-IN_B), sy(0), sx(-IN_B), sy(-0.38));
         g.lineTo(sx(-IN_T), sy(-IN_H - 0.05));
       };
-      // 後面：桌上的影子、杯子內側的後壁
+      // Back: shadow on the table, inner back wall of the glass
       const [bc, bg] = mk();
       bg.save();
       bg.filter = `blur(${S * 0.16}px)`;
@@ -269,7 +269,7 @@ export default {
       bg.fill();
       glassBack = bc;
 
-      // 前面：厚玻璃壁、杯底、杯口與反光
+      // Front: thick glass wall, bottom, rim and reflections
       const [fc, fg] = mk();
       fg.beginPath();
       outer(fg);
@@ -285,18 +285,18 @@ export default {
       fg.strokeStyle = 'rgba(235,245,250,0.4)';
       fg.lineWidth = 1.2;
       fg.stroke();
-      // 杯底的折射亮帶
+      // Bright refraction band at the bottom of the glass
       fg.beginPath();
       fg.ellipse(sx(0), sy(base * 0.55), (IN_B - 0.2) * S, base * 0.3 * S, 0, 0, TAU);
       fg.fillStyle = 'rgba(235,245,250,0.08)';
       fg.fill();
-      // 杯口：前緣
+      // Rim: front edge
       fg.beginPath();
       fg.ellipse(sx(0), sy(-IN_H - 0.05), (IN_T + wall) * S, 0.32 * S, 0, 0, Math.PI);
       fg.strokeStyle = 'rgba(235,245,250,0.45)';
       fg.lineWidth = 2;
       fg.stroke();
-      // 正面的兩道直向反光
+      // Two vertical reflections on the front
       const band = (x0, w, a) => {
         const gr = fg.createLinearGradient(sx(x0), 0, sx(x0 + w), 0);
         gr.addColorStop(0, 'rgba(255,255,255,0)');
@@ -343,7 +343,7 @@ export default {
       removeHint = api.hint({ x: sx(p.x), y: sy(p.y) });
     };
 
-    /* ---------- 冰晶堆 ---------- */
+    /* ---------- Ice crystal pile ---------- */
     const colOf = (x) => clamp(Math.floor(((x + IN_B) / (IN_B * 2)) * NC), 0, NC - 1);
     const stamp = (c) => {
       const g = heapG;
@@ -354,7 +354,7 @@ export default {
         const y0 = hh - drawnH[k] * S;
         const y1 = hh - H[k] * S;
         const tint = c.col ?? [214, 230, 238];
-        // 不透明的底色，整張堆再用半透明貼上去，柱子之間才不會有接縫
+        // Opaque base color; the whole pile is then drawn semi-transparent, so the columns show no seams
         g.fillStyle = `rgb(${(tint[0] + 3 * 150) >> 2},${(tint[1] + 3 * 166) >> 2},${(tint[2] + 3 * 176) >> 2})`;
         g.fillRect(k * cw - 0.5, y1, cw + 1, y0 - y1);
         drawnH[k] = H[k];
@@ -395,7 +395,7 @@ export default {
       stamp(c);
     };
 
-    /* ---------- 敲碎 ---------- */
+    /* ---------- Smashing ---------- */
     const spray = (pc, at, n, all) => {
       const vol = (pc.area * 0.55) / Math.max(1, n);
       for (let i = 0; i < n; i++) {
@@ -421,7 +421,7 @@ export default {
       const a = AC();
       if (!a || !take(0.45)) return;
       const t = a.currentTime;
-      // C：顆粒碎裂，能量隨時間衰減
+      // C: granular crackle, with energy decaying over time
       const n = Math.round(10 + 14 * size);
       let e = 1;
       for (let i = 0; i < n; i++) {
@@ -430,13 +430,13 @@ export default {
         const amp = Math.min(1, 0.12 * Math.random() ** -0.8) * e;
         grain(a, t + dt, rand(1800, 7000), rand(4, 9), 0.55 * amp, rand(0.003, 0.012));
       }
-      // 冰晶的高頻叮
+      // High-pitched ting of the ice crystals
       for (let i = 0; i < 3; i++) mode(a, t + Math.random() * 0.07, rand(3000, 6000), rand(0.02, 0.05), rand(0.03, 0.06));
-      // 玻璃杯被震到的共鳴
+      // Resonance of the glass being jolted
       const f0 = 1250 + (x || 0) * 30;
       mode(a, t, f0, 0.09, 0.05);
       mode(a, t, f0 * 2.32, 0.05, 0.025);
-      // 大塊有一點厚重的斷裂悶聲
+      // Large pieces add a slightly heavy, muffled crack
       if (size > 0.4) {
         const o = a.createOscillator();
         o.frequency.setValueAtTime(210, t);
@@ -472,7 +472,7 @@ export default {
       if (pc.area < SMALL) {
         shatter(pc, wp);
       } else {
-        // 從點下的地方用兩道裂痕切開
+        // Split from the tap point with two cracks
         const body = pc.body;
         const pos = body.getPosition();
         const ang = body.getAngle();
@@ -516,7 +516,7 @@ export default {
         }
         spray(pc, wp, Math.round(10 * (reducedMotion ? 0.6 : 1)), false);
       }
-      // 震波：旁邊的小碎塊一起碎掉
+      // Shock wave: small fragments nearby shatter too
       for (const q of [...pieces]) {
         if (q.area >= SMALL * 0.6) continue;
         const p = q.body.getPosition();
@@ -552,7 +552,7 @@ export default {
         const [pc, wp] = pick(p);
         if (pc) smash(pc, { x: wp.x, y: wp.y });
         else {
-          // 點到空處：輕輕敲一下玻璃
+          // Tapping empty space: a light tap on the glass
           const a = AC();
           if (a && take(0.3)) {
             mode(a, a.currentTime, 2600, 0.08, 0.08);
@@ -576,7 +576,7 @@ export default {
       },
     });
 
-    /* ---------- 碰撞聲：冰撞玻璃「叮」、冰碰冰「喀」 ---------- */
+    /* ---------- Collision sounds: ice on glass "ting", ice on ice "clack" ---------- */
     const fresh = new Set();
     world.on('begin-contact', (c) => fresh.add(c));
     world.on('end-contact', (c) => fresh.delete(c));
@@ -615,7 +615,7 @@ export default {
       }
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const drawPiece = (pc) => {
       const p = pc.body.getPosition();
       const ang = pc.body.getAngle();
@@ -646,14 +646,14 @@ export default {
       ctx.fill();
       ctx.save();
       ctx.clip();
-      // 表面的霜
+      // Frost on the surface
       ctx.fillStyle = frostPat;
       ctx.globalAlpha = pc.kind === 'jelly' ? 0.5 : 0.65;
       ctx.translate(pc.seed % 80, (pc.seed * 7) % 80);
       ctx.fillRect(-R * 2 - 80, -R * 2 - 80, R * 4 + 160, R * 4 + 160);
       ctx.translate(-(pc.seed % 80), -((pc.seed * 7) % 80));
       ctx.globalAlpha = 1;
-      // 冰塊內部的白色裂紋
+      // White cracks inside the ice cubes
       if (pc.kind === 'ice') {
         const rng = seeded(Math.floor(pc.seed));
         ctx.strokeStyle = 'rgba(255,255,255,0.4)';
@@ -671,7 +671,7 @@ export default {
         }
         ctx.stroke();
       }
-      // 邊緣霜白、新斷面更白更粗糙
+      // Frosty white edges; fresh fracture faces are whiter and rougher
       ctx.lineJoin = 'round';
       for (let i = 0; i < poly.length; i++) {
         const a = poly[i];
@@ -685,7 +685,7 @@ export default {
       }
       ctx.restore();
       ctx.restore();
-      // 螢幕座標的高光（不跟著轉）
+      // Highlight in screen coordinates (does not rotate)
       ctx.beginPath();
       ctx.ellipse(sx(p.x) - R * 0.32, sy(p.y) - R * 0.36, R * 0.22, R * 0.08, -0.6, 0, TAU);
       ctx.fillStyle = pc.kind === 'jelly' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.6)';
@@ -698,7 +698,7 @@ export default {
       if (shake > 0) ctx.translate(rand(-1, 1) * shake * 2.5, rand(-1, 1) * shake * 2);
       ctx.drawImage(glassBack, 0, 0, v.w, v.h);
       ctx.save();
-      // 內容物只畫在杯內
+      // Contents are drawn only inside the glass
       ctx.beginPath();
       ctx.moveTo(sx(-IN_T), sy(-IN_H - 1.5));
       ctx.lineTo(sx(-IN_T), sy(-IN_H));
@@ -715,7 +715,7 @@ export default {
       ctx.globalAlpha = 1;
       for (const pc of pieces) drawPiece(pc);
       ctx.restore();
-      // 飛散的冰晶
+      // Flying ice crystals
       for (const c of crystals) {
         const r = c.s * S;
         const tw = 0.6 + 0.4 * Math.sin(time * 18 + c.tw);
@@ -732,7 +732,7 @@ export default {
         ctx.fill();
         ctx.restore();
       }
-      // 敲擊瞬間的白色裂紋閃光
+      // White crack flash at the moment of impact
       for (const f of flashes) {
         const k = 1 - f.t;
         const rng = seeded(Math.floor(f.seed * 1000));
@@ -764,7 +764,7 @@ export default {
         ctx.restore();
       }
       ctx.drawImage(glassFront, 0, 0, v.w, v.h);
-      // 完成：杯子從下往上亮一下
+      // Done: the glass lights up from bottom to top
       if (glow > 0) {
         const k = clamp(glow / 0.9, 0, 1);
         const y = sy(lerp(0.4, -IN_H - 0.4, k));
@@ -784,7 +784,7 @@ export default {
       ctx.restore();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     layout();
     const offResize = v.onResize(layout);
     showHint();
@@ -800,7 +800,7 @@ export default {
       }
       if (n === 4) acc = 0;
 
-      // 冰晶：飛、撞杯壁、落在冰晶堆上
+      // Ice crystals: fly, hit the glass wall, land on the crystal pile
       for (const c of crystals) {
         c.vy += GRAV * 0.55 * dt;
         c.vx *= Math.exp(-dt * 0.8);
@@ -829,7 +829,7 @@ export default {
       flashes = flashes.filter((f) => f.t < 1);
       shake = Math.max(0, shake - dt * 5);
 
-      // 碎塊不要被冰晶堆埋住：底板跟著冰晶堆的平均高度升起來
+      // Keep fragments from getting buried in the crystal pile: the floor rises with the pile's average height
       let mean = 0;
       for (let k = 0; k < NC; k++) mean += H[k];
       mean = (mean / NC) * 0.85;

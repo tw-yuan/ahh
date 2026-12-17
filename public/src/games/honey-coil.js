@@ -1,26 +1,26 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 擠凍蜂蜜：按住擠瓶，粗粗、半透明、會變色的凍蜂蜜條從瓶口落下，在盤子上一圈一圈盤起來、往上疊。
-// 移動手指可以改變落點（瓶子跟著走）；放開就停。瓶子擠空後，盤上的蜂蜜晃一下就完成。
-// 落下的那一段是兩端固定的 verlet 繩；盤上的蜂蜜一旦落地就不再動，逐段畫進離屏圖。
+// Frozen honey: hold the squeeze bottle and a thick, translucent, color-changing strand of frozen honey falls from the nozzle, coiling round and round on the plate and stacking up.
+// Moving the finger changes where it lands (the bottle follows); letting go stops it. Once the bottle is empty, the honey on the plate wobbles once and the game is done.
+// The falling part is a verlet rope fixed at both ends; honey on the plate stops moving once it lands and is drawn segment by segment into an offscreen canvas.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const K = 0.42; // 盤面的透視壓縮
+const K = 0.42; // perspective compression of the plate surface
 
 const COLS = [
-  [236, 164, 58], // 琥珀
-  [232, 120, 132], // 玫瑰
-  [244, 196, 82], // 蜂蜜金
-  [126, 182, 210], // 霧藍
-  [180, 206, 104], // 青檸
-  [238, 150, 104], // 蜜桃
+  [236, 164, 58], // amber
+  [232, 120, 132], // rose
+  [244, 196, 82], // honey gold
+  [126, 182, 210], // misty blue
+  [180, 206, 104], // lime
+  [238, 150, 104], // peach
 ];
 
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const rgb = (c, k = 1, add = 0) => `rgb(${clamp(c[0] * k + add, 0, 255) | 0},${clamp(c[1] * k + add, 0, 255) | 0},${clamp(c[2] * k + add, 0, 255) | 0})`;
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bank = null;
 const ends = [];
@@ -38,7 +38,7 @@ function getBank() {
     for (let i = 0; i < n; i++) d[i] /= pk || 1;
     return buf;
   };
-  // 黏液裡的小氣泡：起音 10ms、衰減 80ms、音高往上滑
+  // Small bubbles in the goo: 10 ms attack, 80 ms decay, pitch slides up
   const bubble = (f0) => mk(0.14, (d, n) => {
     let ph = 0;
     for (let i = 0; i < n; i++) {
@@ -73,7 +73,7 @@ function play(buf, gain, rate = 1, when = 0) {
 
 export default {
   id: 'honey-coil',
-  label: '擠凍蜂蜜',
+  label: 'Frozen honey',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 4h12v14l-4 5h-4l-4-5z"/><path d="M24 23v9" opacity=".6"/><ellipse cx="24" cy="38" rx="9" ry="3.5"/><ellipse cx="24" cy="34.5" rx="6" ry="2.5" opacity=".6"/><path d="M6 42h36" opacity=".35"/></svg>`,
 
   mount(stage, api) {
@@ -88,32 +88,32 @@ export default {
 
     let pcx = 0;
     let pcy = 0;
-    let rx = 100; // 盤子半徑（盤面座標）
-    let wr = 12; // 蜂蜜條粗細
-    let nozY = 0; // 瓶口
+    let rx = 100; // plate radius (plate coordinates)
+    let wr = 12; // honey strand thickness
+    let nozY = 0; // nozzle
     let bw = 40;
     let bh = 80;
     let plateSpr = null;
-    let pile = null; // 離屏：盤上的蜂蜜
+    let pile = null; // offscreen: honey on the plate
     let pg = null;
     let tmp = null;
     let tg = null;
 
-    // 盤面座標：X 左右、Z 前後（往前為正）、H 高度
-    const pts = []; // 盤上的蜂蜜條 {X, Z, H, c:[r,g,b], s:這段的起點}
+    // Plate coordinates: X is left/right, Z is front/back (toward the viewer is positive), H is height
+    const pts = []; // honey strands on the plate {X, Z, H, c:[r,g,b], s: marks the start of a strand}
     let drawn = 0;
     let hmap = new Map();
     let hcell = 6;
 
-    let tgt = { X: 0, Z: 0 }; // 手指要的落點
-    let cen = { X: 0, Z: 0 }; // 實際線圈中心（平滑）
+    let tgt = { X: 0, Z: 0 }; // landing point the finger asks for
+    let cen = { X: 0, Z: 0 }; // actual coil center (smoothed)
     let phi = 0;
     let bottleX = 0;
     let tilt = 0;
     let holding = false;
     let pointerId = null;
-    let E = 0; // 擠出的總長
-    let D = 0; // 落到盤上的總長
+    let E = 0; // total length squeezed out
+    let D = 0; // total length landed on the plate
     let Ltot = 1000;
     let stream = null; // {nodes:[{x,y,px,py}], phase:'drop'|'flow'|'tail', seg}
     let squeeze = 0;
@@ -140,7 +140,7 @@ export default {
 
     const toScreen = (X, Z, H) => [pcx + X, pcy + Z * K - H];
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
@@ -148,7 +148,7 @@ export default {
       const aw = v.w - 32;
       const ah = v.h - TOP - bottom;
       const oldRx = rx;
-      // 高度需求：瓶子 + 落下的距離 + 盤子
+      // Height needed: bottle + drop distance + plate
       rx = Math.min(aw * 0.44, ah / 2.05, 300);
       wr = rx * 0.085;
       bw = rx * 0.34;
@@ -170,7 +170,7 @@ export default {
       if (stream) stream = null;
       bottleX = pcx + cen.X;
       buildPlate();
-      // 盤上的蜂蜜整個重畫
+      // Redraw all the honey on the plate
       pile = document.createElement('canvas');
       pile.width = Math.ceil(v.w * v.dpr);
       pile.height = Math.ceil(v.h * v.dpr);
@@ -234,7 +234,7 @@ export default {
       removeHint = api.hint({ x: pcx - rx * 0.3, y: pcy, toX: pcx + rx * 0.3, toY: pcy });
     };
 
-    /* ---------- 盤上蜂蜜的高度 ---------- */
+    /* ---------- Height of the honey on the plate ---------- */
 
     const hkey = (i, j) => i * 10007 + j;
     const heightAt = (X, Z) => {
@@ -256,7 +256,7 @@ export default {
       }
     }
 
-    // 盤上的蜂蜜：新落下的幾段一批畫上去；每批往前重疊幾段（開頭平切）蓋掉接縫
+    // Honey on the plate: newly landed segments are drawn in one batch; each batch overlaps a few earlier segments (with a flat-cut start) to cover the seam
     const strokeRope = (g, list, w, c, startCap) => {
       const path = () => {
         g.beginPath();
@@ -286,8 +286,8 @@ export default {
       g.restore();
     };
 
-    // 每一批先在暫存畫布上完整畫好（四層都蓋滿），再沿著重疊區裡的一條切線貼到盤上：
-    // 切線兩邊的像素本來就一樣，接縫就看不出來。
+    // Each batch is first drawn in full on a scratch canvas (all four layers filled in), then pasted onto the plate along a cut line inside the overlap:
+    // pixels on both sides of the cut line are already identical, so the seam does not show.
     const pileBatch = (list, c, cut) => {
       let x0 = Infinity;
       let y0 = Infinity;
@@ -339,7 +339,7 @@ export default {
         const list = [];
         for (let i = from; i <= end; i++) list.push(scr(i));
         if (list.length === 1) list.push([list[0][0] + 0.5, list[0][1]]);
-        // 切線放在重疊區中段，垂直於繩子的方向
+        // Put the cut line in the middle of the overlap, perpendicular to the rope
         let cut = null;
         const ci = i0 - 2;
         if (!pts[i0].s && ci > from) {
@@ -360,10 +360,10 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 擠出、落下、盤起來 ---------- */
+    /* ---------- Squeezing, falling and coiling ---------- */
 
     const landing = () => {
-      // 越疊越高，圈也稍微變大，疊成一座小山
+      // The higher it stacks, the slightly wider the coils get, building a small mound
       const h = heightAt(cen.X, cen.Z);
       const R = wr * (1.45 + Math.min(0.8, h / (wr * 5)));
       return { X: cen.X + Math.cos(phi) * R, Z: cen.Z + Math.sin(phi) * R, R };
@@ -378,7 +378,7 @@ export default {
         left -= step;
         D += step;
         const p = landing();
-        // 堆得太高就往外滑下去（休止角），整堆會是圓頂、不會變成高塔
+        // When the pile gets too tall it slides outward (angle of repose), so the pile ends up a dome rather than a tower
         let h = heightAt(p.X, p.Z);
         const ox = (p.X - cen.X) / p.R;
         const oz = (p.Z - cen.Z) / p.R;
@@ -389,7 +389,7 @@ export default {
           sd = wr * 0.8 * k;
           h = hq;
         }
-        // 滑出去的距離要平順地變，繩子才不會鋸齒狀
+        // The outward slide distance has to change smoothly, or the rope becomes jagged
         slideOff += (sd - slideOff) * 0.22;
         p.X += ox * slideOff;
         p.Z += oz * slideOff;
@@ -400,7 +400,7 @@ export default {
           if (last && !newRope) H = last.H + clamp((H - last.H) * 0.35, -wr * 0.25, wr * 0.2);
           if (newRope) ropeStart = pts.length;
           pts.push({ X: p.X, Z: p.Z, H, c: colAt(D), s: newRope, r: ropeStart });
-          // 剛落下的這幾段先不算進高度，不然會疊在自己身上一路往上爬
+          // Segments that just landed do not count toward the height yet; otherwise the rope would stack on itself and keep climbing
           while (committed < pts.length - 7) {
             const q = pts[committed++];
             raise(q.X, q.Z, q.H);
@@ -425,7 +425,7 @@ export default {
       const st = stream;
       const n = st.nodes;
       const [lx, ly] = landScreen();
-      // 頂端：擠的時候固定在瓶口
+      // Top end: fixed at the nozzle while squeezing
       if (st.phase !== 'tail') {
         n[0].x = bottleX;
         n[0].y = nozY;
@@ -445,7 +445,7 @@ export default {
         p.y += vy + g * dt * dt;
       }
       if (st.phase === 'drop') {
-        // 擠出來就往鏈子頂端補一節
+        // Squeezing adds a link to the top of the chain
         const a = n[0];
         const b = n[1];
         if (Math.hypot(b.x - a.x, b.y - a.y) > st.seg) n.splice(1, 0, { x: a.x, y: a.y + 1, px: a.x, py: a.y });
@@ -463,7 +463,7 @@ export default {
         tip.px = lx;
         tip.py = ly;
       }
-      // 長度：流動時剛好掛在瓶口和落點之間
+      // Length: while flowing, it hangs exactly between the nozzle and the landing point
       let rest = st.seg;
       if (st.phase === 'flow') rest = (Math.hypot(lx - n[0].x, ly - n[0].y) * 1.02) / (n.length - 1);
       for (let it = 0; it < 8; it++) {
@@ -486,7 +486,7 @@ export default {
         }
       }
       if (st.phase === 'tail') {
-        // 尾巴掉下來，從底下一節一節落到盤上
+        // The tail drops and lands on the plate one link at a time, starting from the bottom
         st.eat = (st.eat ?? 0) + dt * wr * 22;
         while (st.eat > rest && n.length > 2) {
           st.eat -= rest;
@@ -498,7 +498,7 @@ export default {
         if (n.length <= 2 || top.y >= tip.y - 2) {
           deposit(Math.max(0, E - D));
           stream = null;
-          // 這一條落完了，全部算進高度
+          // This strand has fully landed; add all of it to the height
           while (committed < pts.length) {
             const q = pts[committed++];
             raise(q.X, q.Z, q.H);
@@ -516,7 +516,7 @@ export default {
         pointerId = p.id;
         aim(p);
         if (empty) {
-          // 空瓶也擠得出一點氣
+          // An empty bottle still puffs out a little air
           api.sfx.swish({ dur: 0.25, gain: 0.25, from: 1800, to: 700 });
           return;
         }
@@ -556,7 +556,7 @@ export default {
       api.haptic(5);
     }
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawBottle = () => {
       const x = bottleX;
@@ -568,7 +568,7 @@ export default {
       ctx.translate(x, nb);
       ctx.rotate(tilt);
       ctx.translate(-x, -nb);
-      // 瓶身（倒著拿，瓶口朝下）；擠的時候中間凹進去
+      // Bottle body (held upside down, nozzle pointing down); the middle dents in while squeezing
       const body = new Path2D();
       const l = x - bw / 2;
       const r = x + bw / 2;
@@ -584,7 +584,7 @@ export default {
       body.quadraticCurveTo(l, y1, l, y1 - bw * 0.18);
       body.quadraticCurveTo(l + pinch * 2, (y0 + y1) / 2, l, y0 + bw * 0.14);
       body.quadraticCurveTo(l, y0, l + bw * 0.12, y0);
-      // 裡面的蜂蜜（從瓶口往上，剩多少就多高）
+      // Honey inside (filled up from the nozzle, as high as what is left)
       const left = clamp(1 - E / Ltot, 0, 1);
       ctx.save();
       ctx.clip(body);
@@ -606,7 +606,7 @@ export default {
         ctx.lineTo(l - 2, y1 + bw * 0.1);
         ctx.closePath();
         ctx.fill();
-        // 液面的亮邊
+        // Bright edge of the liquid surface
         ctx.beginPath();
         ctx.moveTo(l, fy + 1);
         ctx.quadraticCurveTo(x, fy - 2, r, fy + 1);
@@ -614,7 +614,7 @@ export default {
         ctx.lineWidth = 1.2;
         ctx.stroke();
       }
-      // 塑膠瓶的反光
+      // Reflection on the plastic bottle
       const sh = ctx.createLinearGradient(l, 0, r, 0);
       sh.addColorStop(0, 'rgba(255,255,255,0.08)');
       sh.addColorStop(0.18, 'rgba(255,255,255,0.32)');
@@ -628,12 +628,12 @@ export default {
       ctx.strokeStyle = 'rgba(255,248,236,0.5)';
       ctx.lineWidth = 1.4;
       ctx.stroke(body);
-      // 瓶底（現在在上面）
+      // Bottle bottom (now at the top)
       ctx.beginPath();
       ctx.ellipse(x, y0 + 2, bw * 0.38, bw * 0.06, 0, 0, TAU);
       ctx.strokeStyle = 'rgba(255,248,236,0.25)';
       ctx.stroke();
-      // 蓋子與尖嘴
+      // Cap and tip
       const cy0 = y1 + bw * 0.04;
       ctx.beginPath();
       ctx.moveTo(x - bw * 0.28, cy0);
@@ -673,7 +673,7 @@ export default {
     const draw = () => {
       v.clear();
       ctx.drawImage(plateSpr.c, pcx - plateSpr.w, pcy - plateSpr.h, plateSpr.w * 2, plateSpr.h * 2);
-      // 蜂蜜底下的影子
+      // Shadow under the honey
       if (pts.length) {
         let x0 = Infinity;
         let x1 = -Infinity;
@@ -698,7 +698,7 @@ export default {
         ctx.fillRect(-r, -r, r * 2, r * 2);
         ctx.restore();
       }
-      // 盤上的蜂蜜（最後輕輕晃一下）
+      // Honey on the plate (one gentle wobble at the end)
       if (wobT >= 0 && !reducedMotion) {
         const a = 0.045 * Math.sin(wobT * 20) * Math.exp(-wobT * 4.5);
         ctx.save();
@@ -714,10 +714,10 @@ export default {
       drawBottle();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
-      // 線圈中心慢慢追手指；瓶子跟著中心走，移動時會傾一點
+      // The coil center slowly follows the finger; the bottle follows the center and tilts a little while moving
       const ox = cen.X;
       cen.X += (tgt.X - cen.X) * (1 - Math.exp(-dt * 5));
       cen.Z += (tgt.Z - cen.Z) * (1 - Math.exp(-dt * 5));
@@ -727,7 +727,7 @@ export default {
       tilt += (clamp(-vx / 3000, -0.18, 0.18) - tilt) * (1 - Math.exp(-dt * 8));
       squeeze += ((holding ? 1 : 0) - squeeze) * (1 - Math.exp(-dt * (holding ? 12 : 6)));
 
-      const ve = wr * 9; // 擠出速度
+      const ve = wr * 9; // squeeze speed
       if (holding && !empty) {
         const add = Math.min(ve * dt, Ltot - E);
         E += add;
@@ -735,7 +735,7 @@ export default {
         if (E >= Ltot) {
           empty = true;
           release();
-          // 擠空：噗噗兩聲空氣
+          // Squeezed empty: two puffs of air
           api.sfx.swish({ dur: 0.3, gain: 0.3, from: 1500, to: 500 });
           const bk = getBank();
           for (let i = 0; i < 3; i++) play(bk.bubbles[(Math.random() * bk.bubbles.length) | 0], 0.25, rand(0.6, 0.9), 0.08 + i * 0.09);
@@ -745,7 +745,7 @@ export default {
       if (stream) stepStream(dt);
       drawPile(false);
 
-      // 黏滑聲 + 隨機的小氣泡
+      // Sticky sound + random small bubbles
       const flowing = stream && stream.phase !== 'tail' && holding;
       hiss?.set(flowing ? 0.42 + 0.1 * Math.sin(performance.now() / 170) : 0, 340 + 120 * Math.sin(performance.now() / 410));
       if (flowing) {

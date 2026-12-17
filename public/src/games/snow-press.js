@@ -1,12 +1,12 @@
 import { makeCanvas, loop, onPointer, clamp, rand, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 踩新雪：按一下踩出靴印（一左一右、朝走的方向），按越久陷越深；拖曳劃出雪溝；偶爾是手套印。
-// 雪面印滿約八成，開始下新雪慢慢蓋住。
-// 雪面是低解析的高度場（單位：格），每格依法向量打光、往光源方向找遮擋做陰影，只重算有變動的範圍。
+// Fresh snow: tap to leave a boot print (alternating left and right, facing the walking direction); hold longer to sink deeper; drag to carve a trench; now and then a mitten print appears.
+// Once about 80% of the snow is covered, fresh snow starts falling and slowly buries the prints.
+// The snow surface is a low-res height field (in cells). Each cell is lit by its normal and shadowed by searching toward the light for occluders; only changed regions are recomputed.
 
 const TOP = 76;
 const GOAL = 0.8;
-const PAD = 14; // 高度場在畫面外多留的格數
+const PAD = 14; // Extra height field cells kept beyond the screen edges
 const L3 = (() => {
   const x = -0.5;
   const y = -0.66;
@@ -43,7 +43,7 @@ const sstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 let voices = 0;
@@ -66,7 +66,7 @@ function grain(ac, t, type, f, q, amp, dur) {
   b.Q.value = q;
   const g = ac.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  // 窄頻寬的帶通會吃掉音量，依 Q 補回來
+  // A narrow band-pass lowers the volume, so compensate based on Q
   g.gain.linearRampToValueAtTime(Math.min(1.6, type === 'bandpass' ? amp * Math.sqrt(q) * 1.1 : amp), t + 0.0008);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(b).connect(g).connect(audioOut());
@@ -76,7 +76,7 @@ function grain(ac, t, type, f, q, amp, dur) {
   };
   s.start(t, Math.random() * 0.9, dur + 0.01);
 }
-// 低溫的雪會「吱」一聲：600→900Hz 的短掃頻
+// Cold snow squeaks: a short 600→900 Hz sweep
 function squeak(ac, t, gain) {
   const o = ac.createOscillator();
   o.type = 'sawtooth';
@@ -105,42 +105,42 @@ const logU = (a, b) => a * (b / a) ** Math.random();
 
 export default {
   id: 'snow-press',
-  label: '踩新雪',
+  label: 'Fresh snow',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9c4 0 6 3.5 6 8s-1.5 7-5 7-5-3-5-7 0-8 4-8zM15 28c2.5 0 3.8 1.6 3.8 3.8S17.4 36 15 36s-3.6-2-3.6-4.2S12.5 28 15 28z"/><path d="M33 15c4 0 6 3.5 6 8s-1.5 7-5 7-5-3-5-7 0-8 4-8zM34 34c2.5 0 3.8 1.6 3.8 3.8S36.4 42 34 42s-3.6-2-3.6-4.2S31.5 34 34 34z" opacity=".55"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
     const seed = (Math.random() * 1e6) | 0;
-    const cs = clamp(Math.min(v.w, v.h) / 180, 2.2, 4); // 每格 CSS px，掛載後固定
-    const BL = clamp(Math.min(v.w, v.h) * 0.24, 84, 160); // 靴印長度 px
+    const cs = clamp(Math.min(v.w, v.h) / 180, 2.2, 4); // CSS px per cell, fixed after mount
+    const BL = clamp(Math.min(v.w, v.h) * 0.24, 84, 160); // Boot print length in px
 
-    /* ---------- 高度場 ---------- */
+    /* ---------- Height field ---------- */
 
     let GW = 0;
     let GH = 0;
     let VW = 0;
     let VH = 0;
-    let h = null; // 合成後的雪面高度（格），打光用
-    let hp = null; // 腳印、手套印、崩落造成的高度
-    let tg = null; // 劃溝的深度（≤0，取最小值疊加）
-    let th = null; // 劃溝推起的雪肩（≥0，取最大值疊加）
-    let base = null; // 新雪原本的高度
-    let lamp = null; // 檯燈的光量（含暗角）
-    let cov = null; // 粗格：有沒有被踩過
+    let h = null; // Composited snow height (in cells), used for lighting
+    let hp = null; // Height from boot prints, mitten prints and crumbling snow
+    let tg = null; // Trench depth (≤ 0, combined by taking the minimum)
+    let th = null; // Berms pushed up beside trenches (≥ 0, combined by taking the maximum)
+    let base = null; // Original height of the fresh snow
+    let lamp = null; // Desk lamp light level (including vignetting)
+    let cov = null; // Coarse grid: whether each cell has been stepped on
     let CW = 0;
     let CH = 0;
-    const CC = 8; // 粗格大小（格）
+    const CC = 8; // Coarse cell size (in cells)
     let img = null;
     let off = null;
     let octx = null;
     let dirty = null; // [x0, y0, x1, y1]
     let full = true;
-    let cx0 = 0; // 畫面中心對應的格座標
+    let cx0 = 0; // Grid coordinates of the screen center
     let cy0 = 0;
 
     const baseAt = (gx, gy) => {
-      // 用相對畫面中心的位置算，轉向後同一個位置的雪紋不變
+      // Compute relative to the screen center so the snow texture stays in place after rotation
       const x = gx - cx0;
       const y = gy - cy0;
       return (
@@ -184,7 +184,7 @@ export default {
           lamp[i] = 1.02 - 0.7 * sstep(0.08, 1.0, d);
         }
       }
-      // 轉向時保留已經踩出來的痕跡（以畫面中心對齊）
+      // Keep existing prints on rotation (aligned on the screen center)
       if (oldH) {
         const dx = Math.round(ocx - cx0);
         const dy = Math.round(ocy - cy0);
@@ -219,7 +219,7 @@ export default {
           }
         }
       }
-      // 雪面是一張低解析的畫布，直接放進 stage 用 CSS 放大（交給合成器，省下每幀整張重畫）
+      // The snow surface is a low-res canvas placed directly in the stage and scaled up with CSS (the compositor handles it, which avoids redrawing the whole canvas every frame)
       if (!off) {
         off = document.createElement('canvas');
         off.style.position = 'absolute';
@@ -239,7 +239,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    // 合成：溝和雪肩是連續的高度，跟腳印取較低（溝）或較高（雪肩，只在沒被踩過的地方）
+    // Compositing: trenches and berms are continuous heights; combine them with prints by taking the lower value (trench) or the higher value (berm, only where nothing has stepped)
     const compose = (x0, y0, x1, y1) => {
       x0 = Math.max(0, x0);
       y0 = Math.max(0, y0);
@@ -256,7 +256,7 @@ export default {
       }
     };
 
-    /* ---------- 打光 ---------- */
+    /* ---------- Lighting ---------- */
 
     const SAMPLES = [2, 4, 7, 11];
     let soff = [];
@@ -283,7 +283,7 @@ export default {
           const b = (0.34 + 0.66 * Math.max(0, lam)) * (1 - 0.5 * sh);
           const dd = clamp((base[i] - hc) / 7, 0, 1);
           const l = lamp[i];
-          // 亮處偏暖白、暗處偏冷藍；踩實的雪更藍一點
+          // Bright areas lean warm white, dark areas cool blue; packed snow is a little bluer
           d[p] = (60 + 190 * b - 24 * dd) * l;
           d[p + 1] = (68 + 180 * b - 9 * dd) * l;
           d[p + 2] = (90 + 148 * b + 6 * dd) * l;
@@ -303,9 +303,9 @@ export default {
       }
     };
 
-    /* ---------- 印記 ---------- */
+    /* ---------- Prints ---------- */
 
-    // 靴底：前掌 + 後跟，鞋底紋路壓得比較深，紋路之間留下雪脊
+    // Boot sole: forefoot + heel; the tread presses deeper and leaves snow ridges between the lugs
     const bootSdf = (x, y, L) => {
       const W = L * 0.4;
       const fore = ell(x - W * 0.06, y + L * 0.2, W * 0.5, L * 0.31);
@@ -322,14 +322,14 @@ export default {
     const mittenSdf = (x, y, L) => {
       const W = L * 0.62;
       const palm = ell(x, y + L * 0.02, W * 0.4, L * 0.52);
-      // 大拇指從側邊下方長出來、往外上方斜
+      // The thumb starts low on the side and angles up and outward
       const c = Math.cos(0.55);
       const s = Math.sin(0.55);
       const tx = x - W * 0.47;
       const ty = y - L * 0.02;
       const thumb = ell(tx * c + ty * s, -tx * s + ty * c, W * 0.16, L * 0.27);
       const sd = smin(palm, thumb, L * 0.025);
-      // 毛線手套的針目：一排排的小 V
+      // Knit stitches of the mitten: rows of small Vs
       const kx = x / (L * 0.07);
       const ky = y / (L * 0.06) + Math.abs((kx % 1 + 1) % 1 - 0.5) * 1.1;
       const kt = (ky % 1 + 1) % 1;
@@ -340,7 +340,7 @@ export default {
 
     const toGrid = (sx, sy) => [PAD + sx / cs, PAD + sy / cs];
 
-    // 預先算好一個印記的遮罩（M：壓下的比例，R：被擠到邊上的雪）
+    // Precompute the mask for one print (M: how much each cell is pressed down, R: snow pushed out to the edges)
     const makeStamp = (sx, sy, ang, kind, mirror) => {
       const L = kind === 'boot' ? BL : BL * 0.78;
       const fn = kind === 'boot' ? bootSdf : mittenSdf;
@@ -409,8 +409,8 @@ export default {
       }
     };
 
-    // 拖曳：沿線段壓出 U 形的溝，兩側推起雪肩。
-    // 溝深與雪肩都只跟「到整條溝的距離」有關（各自取最小 / 最大值），所以斜線、轉彎都不會有鋸齒。
+    // Dragging: press a U-shaped trench along the segment and push up berms on both sides.
+    // Trench depth and berm height depend only on the distance to the whole trench (taking the min / max respectively), so diagonals and turns have no jagged edges.
     const TL = BL * 0.16;
     const TD = 3.4;
     const RIM = 1.1;
@@ -451,7 +451,7 @@ export default {
     const crumbleEdge = (st) => {
       const n = reducedMotion ? 1 : 3 + ((Math.random() * 3) | 0);
       for (let t = 0; t < n; t++) {
-        // 找印記邊緣上、靠裡面一點的位置
+        // Find a spot on the print's edge, slightly toward the inside
         for (let tries = 0; tries < 20; tries++) {
           const k = (Math.random() * st.M.length) | 0;
           const m = st.M[k];
@@ -467,7 +467,7 @@ export default {
       }
     };
 
-    /* ---------- 閃光、雪花 ---------- */
+    /* ---------- Glints, snowflakes ---------- */
 
     let glints = [];
     const makeGlints = () => {
@@ -494,7 +494,7 @@ export default {
     })();
     const flakes = [];
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
 
     let removeHint = null;
     let doneTimer = 0;
@@ -523,7 +523,7 @@ export default {
       soff = SAMPLES.map((k) => Math.round(-LXY[0] * k) + Math.round(-LXY[1] * k) * GW);
     });
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     const ready = () => {
@@ -544,23 +544,23 @@ export default {
     const press = () => {
       if (!ready()) return;
       const t = ac.currentTime + 0.003;
-      // 新雪被壓實的悶響
+      // Muffled sound of fresh snow being packed down
       grain(ac, t, 'lowpass', 260, 0.8, 0.7, 0.09);
       crunch(24, 0.14, 1.15);
       if (Math.random() < 0.65) squeak(ac, t + rand(0.03, 0.08), 0.085);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const startPrint = (q) => {
       q.mode = 'print';
       q.tp = time;
       let ang;
-      // 大多是靴印，偶爾一個手套印（不連續出現）
+      // Mostly boot prints, with an occasional mitten print (never two in a row)
       const kind = !mittenLast && Math.random() < 0.18 ? 'mitten' : 'boot';
       mittenLast = kind === 'mitten';
       if (kind === 'boot') {
-        // 朝著從上一步走過來的方向，一左一右
+        // Face the direction from the previous step, alternating left and right
         const dx = lastPrint ? q.x0 - lastPrint.x : 0;
         const dy = lastPrint ? q.y0 - lastPrint.y : -1;
         const far = !lastPrint || Math.hypot(dx, dy) > BL * 3.2 || Math.hypot(dx, dy) < BL * 0.3;
@@ -615,7 +615,7 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       time += dt;
@@ -624,7 +624,7 @@ export default {
       for (const q of ptrs.values()) {
         if (q.mode === 'wait' && time - q.t0 > 0.09) startPrint(q);
         if (q.mode === 'print') {
-          // 按越久陷越深
+          // The longer the press, the deeper it sinks
           const t = time - q.tp;
           const D = 2.6 + 5.2 * (1 - Math.exp(-t / 0.55));
           const prev = q.st.D;
@@ -636,7 +636,7 @@ export default {
             if (Math.random() < dt * 1.6 * Math.min(1, rate / 3)) squeak(ac, ac.currentTime + 0.01, 0.06);
           }
         } else if (q.mode === 'trail') {
-          // 劃雪：顆粒密度跟速度連動
+          // Carving snow: grain density follows the drag speed
           const sp = (q.speed ?? 0) / Math.max(dt, 1e-3);
           q.speed = (q.speed ?? 0) * 0.5;
           const lam = Math.min(170, sp * 0.22);
@@ -675,7 +675,7 @@ export default {
         anim = true;
       }
 
-      // 覆蓋率（每 0.2 秒算一次，只看可玩範圍）
+      // Coverage (computed every 0.2 s, playable area only)
       covT += dt;
       if (covT > 0.2 && !finished) {
         covT = 0;
@@ -703,7 +703,7 @@ export default {
       }
 
       if (finished) {
-        // 下新雪：痕跡慢慢被填平
+        // Fresh snowfall: prints slowly fill in
         snowT += dt;
         const k = 1 - Math.exp(-dt * 0.95);
         for (let y = PAD - 2; y < PAD + VH + 2; y++) {
@@ -717,7 +717,7 @@ export default {
         compose(PAD - 2, PAD - 2, PAD + VW + 2, PAD + VH + 2);
         full = true;
         anim = true;
-        // 俯視的雪花：從鏡頭前飄下來、越落越小，落地就融進雪面
+        // Top-down snowflakes: drift down from in front of the camera, shrink as they fall, and blend into the surface when they land
         const target = reducedMotion ? 30 : Math.round((v.w * v.h) / 3200);
         let spawn = Math.min(8, target - flakes.length);
         while (spawn-- > 0) {
@@ -735,7 +735,7 @@ export default {
       }
 
       if (ptrs.size || crumbles.length || flakes.length) anim = true;
-      // 沒有動作時降到大約 20fps，只讓雪面閃光
+      // With no activity, drop to about 20 fps and animate only the glints on the snow
       since += dt;
       const need = full || dirty || anim;
       if (!need && since < 0.05) return;
@@ -755,10 +755,10 @@ export default {
         dirty = null;
       }
 
-      // 上層畫布只放閃光和雪花
+      // The top canvas holds only glints and snowflakes
       v.clear();
 
-      // 雪面的細碎閃光（只在沒被踩過的地方）
+      // Fine glints on the snow (only where nothing has stepped)
       if (!reducedMotion) {
         ctx.fillStyle = 'rgba(255,253,246,1)';
         for (const g of glints) {

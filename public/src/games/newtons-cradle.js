@@ -1,17 +1,17 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 牛頓擺：五顆鋼珠吊在框架上。拉起幾顆放手，動量一顆顆傳過去。
-// 每顆是單擺（角度 θ、角速度 ω），相鄰兩顆用約束衝量處理碰撞；被抓住的那顆當成無限質量，會推著別顆走。
+// Newton's cradle: five steel balls hang from a frame. Lift a few and let go, and the momentum passes from ball to ball.
+// Each ball is a simple pendulum (angle θ, angular velocity ω). Collisions between neighbors use constraint impulses; a held ball counts as infinite mass and pushes the others along.
 
 const TOP = 76;
 const BOTTOM = 28;
 const N = 5;
-const REST = 0.985; // 恢復係數
-const DAMP = 0.05; // 空氣阻尼
-const W2 = (2 * Math.PI / 1.3) ** 2; // g/L，週期 1.3 秒，比真的慢一點比較好看
+const REST = 0.985; // Coefficient of restitution
+const DAMP = 0.05; // Air damping
+const W2 = (2 * Math.PI / 1.3) ** 2; // g/L; a 1.3 s period, a little slower than real, looks better
 const TAU = Math.PI * 2;
 
-// 鋼珠的「喀」：三個高頻模態 + 雜訊瞬態，越用力越響、越長
+// Steel-ball "clack": three high-frequency modes plus a noise transient; harder hits are louder and longer
 function makeClack() {
   let buf = null;
   let voices = 0;
@@ -57,7 +57,7 @@ function makeClack() {
 
 export default {
   id: 'newtons-cradle',
-  label: '牛頓擺',
+  label: 'Newton\'s cradle',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 41V8h34v33" opacity=".45"/><path d="M4 41h40"/><path d="M24 8v20M31 8v20M17 8 8.5 24" opacity=".6"/><circle cx="24" cy="31.5" r="3.5"/><circle cx="31" cy="31.5" r="3.5"/><circle cx="7" cy="27" r="3.5"/></svg>`,
 
   mount(stage, api) {
@@ -67,7 +67,7 @@ export default {
 
     const th = new Float64Array(N);
     const om = new Float64Array(N);
-    const smooth = new Float64Array(N); // 被抓著時的平滑角速度（放手時用）
+    const smooth = new Float64Array(N); // Smoothed angular velocity while held (used on release)
     const grip = new Array(N).fill(null);
     const pointers = new Map();
     let G = null;
@@ -83,24 +83,24 @@ export default {
     let glint = -1;
     let doneTimer = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const aw = v.w - 24;
       const ah = v.h - TOP - BOTTOM;
       const r = Math.min(aw / 20.4, ah / 12.9, 40);
       const L = 7 * r;
-      const K = 0.45; // 俯視的壓縮
+      const K = 0.45; // Squash for the top-down view
       const D = 4 * r;
-      const hb = 1.6 * r; // 靜止時球心離底座面的高度
-      const zb = 1.25 * r; // 前後兩根橫桿離中線的距離
+      const hb = 1.6 * r; // Height of the ball center above the base when at rest
+      const zb = 1.25 * r; // Distance of the front and back crossbars from the center line
       const above = hb + L + zb * K + 0.4 * r;
       const below = D * K + 0.9 * r + 0.6 * r;
       const y0 = TOP + (ah - above - below) / 2 + above;
       const cx = v.w / 2;
       const px = Array.from({ length: N }, (_, i) => cx + (i - 2) * (2 * r + 0.4));
       const postX = 9.25 * r;
-      // 最旁邊那顆拉起來不能撞到柱子
+      // The outermost ball must not hit the post when lifted
       const thMax = Math.asin(clamp((postX - 0.65 * r - 5 * r) / L, 0.2, 0.8));
       G = { r, L, K, D, hb, zb, y0, cx, py: y0 - hb - L, px, postX, baseX: 10.1 * r, thMax };
       G.vref = L * Math.sqrt(2 * W2 * (1 - Math.cos(thMax)));
@@ -128,7 +128,7 @@ export default {
       g.arc(0, 0, r, 0, TAU);
       g.save();
       g.clip();
-      // 上半映著昏暗的房間，靠近地平線是被燈照亮的牆
+      // The top half reflects a dim room; near the horizon is a lamp-lit wall
       const sky = g.createLinearGradient(0, -r, 0, r * 0.12);
       sky.addColorStop(0, '#2c2925');
       sky.addColorStop(0.4, '#5d574f');
@@ -136,7 +136,7 @@ export default {
       sky.addColorStop(1, '#ece4d6');
       g.fillStyle = sky;
       g.fillRect(-r, -r, r * 2, r * 2);
-      // 下半映著胡桃木底座：彎曲的地平線
+      // The bottom half reflects the walnut base, with a curved horizon
       g.beginPath();
       g.ellipse(0, r * 1.12, r * 1.7, r * 1.0, 0, 0, TAU);
       const ground = g.createLinearGradient(0, r * 0.12, 0, r);
@@ -146,7 +146,7 @@ export default {
       ground.addColorStop(1, '#16100c');
       g.fillStyle = ground;
       g.fill();
-      // 左右兩側映著隔壁的鋼珠
+      // The left and right sides reflect the neighboring balls
       for (const sx of [-1, 1]) {
         const ng = g.createRadialGradient(sx * r * 1.25, 0, r * 0.2, sx * r * 1.25, 0, r * 0.75);
         ng.addColorStop(0, 'rgba(12,10,8,0.7)');
@@ -155,14 +155,14 @@ export default {
         g.fillStyle = ng;
         g.fillRect(-r, -r, r * 2, r * 2);
       }
-      // 邊緣變暗，做出球面
+      // Darken the edges to make it look spherical
       const rim = g.createRadialGradient(-r * 0.15, -r * 0.2, r * 0.3, 0, 0, r);
       rim.addColorStop(0, 'rgba(0,0,0,0)');
       rim.addColorStop(0.75, 'rgba(8,6,5,0.18)');
       rim.addColorStop(1, 'rgba(8,6,5,0.75)');
       g.fillStyle = rim;
       g.fillRect(-r, -r, r * 2, r * 2);
-      // 桌燈的亮點
+      // Highlight from the desk lamp
       const hx = -r * 0.34;
       const hy = -r * 0.46;
       const spec = g.createRadialGradient(hx, hy, 0, hx, hy, r * 0.5);
@@ -175,13 +175,13 @@ export default {
       g.ellipse(hx, hy, r * 0.15, r * 0.09, -0.55, 0, TAU);
       g.fillStyle = '#fffdf8';
       g.fill();
-      // 地平線上一道細亮線
+      // A thin bright line along the horizon
       g.beginPath();
       g.ellipse(0, r * 1.12, r * 1.7, r * 1.0, 0, Math.PI * 1.28, Math.PI * 1.72);
       g.strokeStyle = 'rgba(255,246,230,0.55)';
       g.lineWidth = Math.max(0.8, r * 0.05);
       g.stroke();
-      // 右下暖色反光
+      // Warm reflection at the bottom right
       const bounce = g.createRadialGradient(r * 0.42, r * 0.6, 0, r * 0.42, r * 0.6, r * 0.45);
       bounce.addColorStop(0, 'rgba(230,177,126,0.4)');
       bounce.addColorStop(1, 'rgba(230,177,126,0)');
@@ -206,7 +206,7 @@ export default {
       shadowImg = sc;
     };
 
-    // 金屬桿：深色底 + 一條亮線
+    // Metal rod: dark base plus one bright line
     const rod = (g, pts, w, bright) => {
       g.save();
       g.lineCap = 'round';
@@ -232,7 +232,7 @@ export default {
     const renderBack = () => {
       const [c, g] = offscreen(v.w, v.h);
       const { r, cx, y0, D, K, py, zb, postX, baseX } = G;
-      // 書桌：桌燈從上方照下來
+      // Desk lit by a lamp from above
       g.fillStyle = '#1d1b19';
       g.fillRect(0, 0, v.w, v.h);
       const lamp = g.createRadialGradient(cx, y0 - r * 4, 0, cx, y0 - r * 4, Math.max(v.w, v.h) * 0.75);
@@ -242,7 +242,7 @@ export default {
       g.fillStyle = lamp;
       g.fillRect(0, 0, v.w, v.h);
 
-      // 底座落在桌上的影子
+      // Shadow of the base on the desk
       const fy = y0 + D * K + 0.9 * r;
       g.save();
       g.translate(cx, fy);
@@ -257,7 +257,7 @@ export default {
       g.fill();
       g.restore();
 
-      // 底座正面
+      // Front of the base
       g.beginPath();
       g.roundRect(cx - baseX, y0 - D * K + r * 0.2, baseX * 2, D * K * 2 + 0.9 * r - r * 0.2, r * 0.35);
       const fr = g.createLinearGradient(0, y0 + D * K, 0, fy);
@@ -272,7 +272,7 @@ export default {
       g.lineWidth = 1;
       g.stroke();
 
-      // 底座頂面：亮面胡桃木
+      // Top of the base: glossy walnut
       topFace(g);
       const tg = g.createLinearGradient(0, y0 - D * K, 0, y0 + D * K);
       tg.addColorStop(0, '#2b1f17');
@@ -296,7 +296,7 @@ export default {
         g.lineWidth = r * 0.06 + (i % 3) * 0.5;
         g.stroke();
       }
-      // 燈光在亮漆上的反光
+      // Lamp reflection on the glossy lacquer
       const gl = g.createLinearGradient(cx - baseX, 0, cx + baseX, 0);
       gl.addColorStop(0, 'rgba(255,230,200,0)');
       gl.addColorStop(0.4, 'rgba(255,230,200,0.05)');
@@ -311,7 +311,7 @@ export default {
       g.lineWidth = 1;
       g.stroke();
 
-      // 後面的框
+      // Rear frame
       const by = py - zb * K;
       const fy0 = y0 - zb * K;
       g.beginPath();
@@ -351,7 +351,7 @@ export default {
     showHint();
     const offHint = v.onResize(() => removeHint && showHint());
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
     let impact = 0;
 
@@ -373,7 +373,7 @@ export default {
           if (dist > 2 * r + 0.8) continue;
           const nx = dx / dist;
           const ny = dy / dist;
-          // 沿著法線方向，角度變化換成位移的比例
+          // Along the normal: the ratio that converts angle change into displacement
           let ca = Math.cos(th[a]) * nx - Math.sin(th[a]) * ny;
           let cb = Math.cos(th[b]) * nx - Math.sin(th[b]) * ny;
           ca = Math.sign(ca || 1) * Math.max(0.25, Math.abs(ca));
@@ -386,7 +386,7 @@ export default {
           }
           const vn = L * (om[b] * cb - om[a] * ca);
           if (vn < -1e-3) {
-            // 手推是「推」不是「撞」：被抓著的那顆不反彈
+            // A hand push is a push, not a hit: the held ball does not bounce
             const e = !wa || !wb || -vn < G.vref * 0.01 ? 0 : REST;
             const J = (-(1 + e) * vn) / (wa * ca * ca + wb * cb * cb);
             om[a] -= (J * wa * ca) / L;
@@ -400,7 +400,7 @@ export default {
     };
 
     const step = (dt) => {
-      if (dt < 1e-4) return; // 同一個時間戳的兩格：角速度會除以 0
+      if (dt < 1e-4) return; // Two frames with the same timestamp would divide the angular velocity by 0
       const S = 8;
       const h = dt / S;
       for (let s = 0; s < S; s++) {
@@ -417,7 +417,7 @@ export default {
         }
         collide();
       }
-      // 框架只容得下這麼高：能量超過就削掉（亂甩、亂推時才會碰到）
+      // The frame only allows so much height: clip any excess energy (only happens with wild flinging or pushing)
       const emax = 1 - Math.cos(G.thMax + 0.08);
       for (let i = 0; i < N; i++) {
         if (grip[i]) continue;
@@ -433,7 +433,7 @@ export default {
       for (let i = 0; i < N; i++) smooth[i] = grip[i] ? lerp(smooth[i], om[i], 0.35) : om[i];
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const angleTo = (i, p) => Math.atan2(p.x - G.px[i], p.y - G.py);
 
@@ -452,7 +452,7 @@ export default {
       return best;
     };
 
-    // 放手時：算這一側跟著被拉起幾顆；甩的力道不能超過框架容得下的高度
+    // On release: count how many balls on this side are lifted along with it; the fling must not exceed the height the frame allows
     const release = (i) => {
       const side = Math.sign(th[i]);
       let n = 0;
@@ -502,7 +502,7 @@ export default {
       doneTimer = setTimeout(() => api.done(), 320);
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const draw = () => {
       const { r, L, K, y0, D, hb, py, zb, px } = G;
@@ -510,7 +510,7 @@ export default {
       const pos = Array.from({ length: N }, (_, i) => ballPos(i));
       const S = ballImg.S;
 
-      // 亮漆底座上的倒影
+      // Reflections on the glossy lacquered base
       ctx.save();
       topFace(ctx);
       ctx.clip();
@@ -525,7 +525,7 @@ export default {
         ctx.restore();
       }
       ctx.globalAlpha = 1;
-      // 影子：球越高越淡越散
+      // Shadow: the higher the ball, the fainter and wider
       for (let i = 0; i < N; i++) {
         const [x, y] = pos[i];
         const hgt = y0 - y;
@@ -537,7 +537,7 @@ export default {
       ctx.globalAlpha = 1;
       ctx.restore();
 
-      // 後面的線
+      // Rear strings
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(220,212,198,0.35)';
       ctx.beginPath();
@@ -555,7 +555,7 @@ export default {
         ctx.drawImage(ballImg.c, x - S / 2, y - S / 2, S, S);
       }
 
-      // 完成時，一道暖光刷過整排鋼珠
+      // On completion, a warm light sweeps across the row of balls
       if (glint >= 0) {
         const bx = lerp(pos[0][0] - r * 3, pos[N - 1][0] + r * 3, glint);
         ctx.save();
@@ -575,7 +575,7 @@ export default {
         ctx.restore();
       }
 
-      // 前面的線與吊環
+      // Front strings and hanging loops
       ctx.strokeStyle = 'rgba(240,233,220,0.7)';
       ctx.beginPath();
       for (let i = 0; i < N; i++) {

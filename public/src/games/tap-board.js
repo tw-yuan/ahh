@@ -1,8 +1,8 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, seeded, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 多材質敲敲板：桌上有木塊、玻璃瓶、金屬罐、塑膠盒、陶碗。點一下敲一下，按住滑過去可以一路敲。
-// 每樣都敲過幾下（敲過的會微微亮起）就完成；敲到桌面、牆面也有聲音。
-// 聲音是模態合成：幾個指數衰減的正弦疊起來，te = τd / f，τd 決定像什麼材質。
+// Tapping board with mixed materials: a wooden block, glass bottle, metal tin, plastic box and ceramic bowl sit on a table. Each tap strikes once; hold and slide to strike everything along the way.
+// The game finishes once every object has been struck a few times (struck objects glow faintly); the table and wall make sounds too.
+// Sound uses modal synthesis: a few exponentially decaying sines added together, with te = τd / f; τd sets which material it sounds like.
 
 const TOP = 76;
 const BOTTOM = 28;
@@ -10,7 +10,7 @@ const NEED = 3;
 const MAX_VOICES = 14;
 const AMBER = [230, 177, 126];
 
-// r：模態倍率；a：模態增益；td：τd；hit：[激發脈衝中心頻率, 長度 s, 增益]
+// r: mode ratios; a: mode gains; td: τd; hit: [excitation pulse center frequency, length in s, gain]
 const MATS = {
   wood: { f: 300, r: [1, 1.58, 2.46], a: [1, 0.5, 0.26], td: [5.5, 3.4, 3], gain: 0.95, hit: [1800, 0.009, 0.4] },
   glass: { f: 1650, r: [1, 1.47, 2.37, 3.08], a: [0.75, 0.5, 0.32, 0.18], td: 126, gain: 0.42, hit: [6000, 0.003, 0.22] },
@@ -20,7 +20,7 @@ const MATS = {
   table: { f: 150, r: [1, 2.3, 3.9], a: [1, 0.45, 0.2], td: [4.5, 3, 3], gain: 0.8, hit: [1100, 0.012, 0.35] },
 };
 
-// 物件尺寸（以 s 為單位）、材質、搖晃頻率
+// Object size (in units of s), material, wobble frequency
 const KINDS = {
   block: { mat: 'wood', w: 1.0, h: 0.8, hz: 4.2 },
   bottle: { mat: 'glass', w: 0.5, h: 1.6, hz: 2.6 },
@@ -39,7 +39,7 @@ const getNoise = (ac) => {
 };
 
 const voices = [];
-// m：材質；k：音高倍率；e：點在哪（0 中心、1 邊緣）；vel：力度
+// m: material; k: pitch multiplier; e: where it was hit (0 center, 1 edge); vel: velocity
 function strike(ac, m, k, e, vel) {
   const now = ac.currentTime;
   for (let i = voices.length - 1; i >= 0; i--) if (voices[i].end < now) voices.splice(i, 1);
@@ -53,7 +53,7 @@ function strike(ac, m, k, e, vel) {
     const f = m.f * k * ratio * (1 + (e - 0.5) * 0.008 * i);
     if (f > 15000) return;
     const te = (Array.isArray(m.td) ? m.td[i] : m.td) / f;
-    // 點中心主要激發基頻，點邊緣高模態比較亮；用力時高模態也比較多
+    // Hitting the center mainly excites the fundamental, hitting the edge brightens the higher modes; harder hits also bring out more high modes
     const shape = i === 0 ? lerp(1.1, 0.6, e) : lerp(0.65, 1.6, e) * Math.min(1.35, vel ** 0.8);
     const amp = m.a[i] * shape;
     const dur = Math.min(te * Math.log(amp / 1e-4), m.max ?? 3);
@@ -68,7 +68,7 @@ function strike(ac, m, k, e, vel) {
     o.stop(t + dur + 0.03);
     end = Math.max(end, t + dur);
   });
-  // 撞擊的瞬間：短雜訊脈衝，越用力越短越亮
+  // Moment of impact: a short noise pulse that gets shorter and brighter the harder the hit
   const [hf, hd, hg] = m.hit;
   const d = hd / vel;
   const src = ac.createBufferSource();
@@ -92,14 +92,14 @@ const withAudio = (fn) => {
   else if (ac.state === 'suspended') ac.resume().then(() => ac.state === 'running' && fn(ac)).catch(() => {});
 };
 
-/* ---------- 物件的樣子（原點在底部中央，往上是負 y） ---------- */
+/* ---------- Object drawings (origin at bottom center, up is negative y) ---------- */
 
 function drawBlock(g, s, rnd) {
   const w = s;
   const hf = 0.6 * s;
   const td = 0.2 * s;
   const x0 = -w / 2;
-  // 正面
+  // Front
   g.beginPath();
   g.roundRect(x0, -hf, w, hf, 0.03 * s);
   const fr = g.createLinearGradient(x0, 0, x0 + w, 0);
@@ -115,7 +115,7 @@ function drawBlock(g, s, rnd) {
   vg.addColorStop(1, 'rgba(40,20,5,0.25)');
   g.fillStyle = vg;
   g.fillRect(x0, -hf, w, hf);
-  // 木紋
+  // Wood grain
   g.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const y = -hf * (0.08 + 0.86 * (i / 8)) + rnd() * 4;
@@ -132,7 +132,7 @@ function drawBlock(g, s, rnd) {
     g.lineWidth = 0.6 + rnd() * 1.4;
     g.stroke();
   }
-  // 小木節
+  // Small knot
   const kx = x0 + w * (0.25 + rnd() * 0.5);
   const ky = -hf * (0.3 + rnd() * 0.4);
   for (let i = 3; i > 0; i--) {
@@ -143,7 +143,7 @@ function drawBlock(g, s, rnd) {
     g.stroke();
   }
   g.restore();
-  // 上面
+  // Top
   g.beginPath();
   g.moveTo(x0, -hf);
   g.lineTo(x0 + w, -hf);
@@ -167,7 +167,7 @@ function drawBlock(g, s, rnd) {
     g.stroke();
   }
   g.restore();
-  // 邊緣的亮線
+  // Highlight along the edges
   g.beginPath();
   g.moveTo(x0 + 2, -hf + 0.5);
   g.lineTo(x0 + w - 2, -hf + 0.5);
@@ -211,7 +211,7 @@ function drawBottle(g, s) {
   g.fill();
   g.save();
   g.clip();
-  // 瓶裡一點水
+  // A little water in the bottle
   const wy = -0.38 * s;
   const wg = g.createLinearGradient(0, wy, 0, 0);
   wg.addColorStop(0, 'rgba(120,180,140,0.35)');
@@ -223,13 +223,13 @@ function drawBottle(g, s) {
   g.strokeStyle = 'rgba(210,240,215,0.45)';
   g.lineWidth = 1;
   g.stroke();
-  // 厚瓶底
+  // Thick bottle base
   g.beginPath();
   g.ellipse(0, -0.03 * s, bw * 0.9, 0.035 * s, 0, 0, Math.PI * 2);
   g.fillStyle = 'rgba(200,235,210,0.22)';
   g.fill();
   g.restore();
-  // 反光
+  // Reflection
   g.lineCap = 'round';
   g.beginPath();
   g.moveTo(-bw * 0.6, -0.12 * s);
@@ -255,7 +255,7 @@ function drawBottle(g, s) {
   g.strokeStyle = 'rgba(245,255,248,0.5)';
   g.lineWidth = 0.022 * s;
   g.stroke();
-  // 肩膀的弧形反光
+  // Curved highlight on the shoulder
   g.beginPath();
   g.ellipse(-bw * 0.2, -0.98 * s, bw * 0.5, 0.08 * s, -0.35, Math.PI * 1.05, Math.PI * 1.5);
   g.strokeStyle = 'rgba(245,255,248,0.35)';
@@ -285,7 +285,7 @@ function drawCan(g, s) {
     m.addColorStop(1, c(50, 48, 45));
     return m;
   };
-  // 罐身
+  // Tin body
   g.beginPath();
   g.moveTo(-cw, -hb);
   g.lineTo(-cw, 0);
@@ -297,7 +297,7 @@ function drawCan(g, s) {
   g.fill();
   g.save();
   g.clip();
-  // 一圈霧面的鼠尾草綠烤漆
+  // A band of matte sage-green paint
   const b0 = -0.62 * s;
   const b1 = -0.2 * s;
   const band = g.createLinearGradient(-cw, 0, cw, 0);
@@ -314,7 +314,7 @@ function drawCan(g, s) {
   g.closePath();
   g.fillStyle = band;
   g.fill();
-  // 罐身的壓紋
+  // Embossed ridges on the tin body
   for (const y of [-0.74 * s, -0.7 * s, -0.1 * s, -0.06 * s]) {
     g.beginPath();
     g.ellipse(0, y, cw, ry, 0, 0.05, Math.PI - 0.05);
@@ -328,7 +328,7 @@ function drawCan(g, s) {
     g.stroke();
   }
   g.restore();
-  // 蓋子
+  // Lid
   g.beginPath();
   g.moveTo(-lw, -ht);
   g.lineTo(-lw, -hb);
@@ -343,7 +343,7 @@ function drawCan(g, s) {
   g.strokeStyle = 'rgba(0,0,0,0.45)';
   g.lineWidth = 1.4;
   g.stroke();
-  // 蓋頂
+  // Top of the lid
   g.beginPath();
   g.ellipse(0, -ht, lw, ry, 0, 0, Math.PI * 2);
   const top = g.createLinearGradient(-lw, -ht - ry, lw, -ht + ry);
@@ -371,7 +371,7 @@ function drawBox(g, s) {
   const lw = 0.535 * s;
   const lh = 0.1 * s;
   const td = 0.12 * s;
-  // 霧面半透明的盒身
+  // Frosted, translucent box body
   g.beginPath();
   g.moveTo(-bt, -hb);
   g.lineTo(-bb, -0.04 * s);
@@ -389,7 +389,7 @@ function drawBox(g, s) {
   g.fill();
   g.save();
   g.clip();
-  // 透過盒身看到的後面邊線與底部
+  // Back edges and bottom seen through the box body
   g.beginPath();
   g.moveTo(-bb + 0.05 * s, -0.08 * s);
   g.lineTo(bb - 0.05 * s, -0.08 * s);
@@ -413,7 +413,7 @@ function drawBox(g, s) {
   g.strokeStyle = 'rgba(255,255,255,0.35)';
   g.lineWidth = 0.025 * s;
   g.stroke();
-  // 蓋子
+  // Lid
   g.beginPath();
   g.roundRect(-lw, -hb - lh, lw * 2, lh, 0.025 * s);
   const lid = g.createLinearGradient(0, -hb - lh, 0, -hb);
@@ -428,7 +428,7 @@ function drawBox(g, s) {
   lidH.addColorStop(1, 'rgba(0,0,0,0.25)');
   g.fillStyle = lidH;
   g.fill();
-  // 蓋頂
+  // Top of the lid
   g.beginPath();
   g.moveTo(-lw, -hb - lh);
   g.lineTo(lw, -hb - lh);
@@ -462,7 +462,7 @@ function drawBowl(g, s, rnd) {
   const ry = 0.13 * s;
   const rimY = -0.56 * s + ry;
   const fw = 0.2 * s;
-  // 碗身（外側釉）
+  // Bowl body (outer glaze)
   g.beginPath();
   g.moveTo(-rx, rimY);
   g.bezierCurveTo(-rx, rimY + 0.3 * s, -0.33 * s, -0.06 * s, -fw, -0.055 * s);
@@ -491,20 +491,20 @@ function drawBowl(g, s, rnd) {
     g.fillStyle = `rgba(40,20,15,${0.25 + rnd() * 0.3})`;
     g.fill();
   }
-  // 高光
+  // Highlight
   g.beginPath();
   g.ellipse(-rx * 0.48, rimY + 0.12 * s, 0.06 * s, 0.1 * s, -0.5, 0, Math.PI * 2);
   g.fillStyle = 'rgba(255,235,220,0.22)';
   g.fill();
   g.restore();
-  // 碗足（素燒）
+  // Foot ring (unglazed bisque)
   g.beginPath();
   g.roundRect(-fw, -0.06 * s, fw * 2, 0.06 * s, 0.012 * s);
   g.fillStyle = '#a5826a';
   g.fill();
   g.fillStyle = 'rgba(40,25,15,0.35)';
   g.fillRect(-fw, -0.02 * s, fw * 2, 0.02 * s);
-  // 碗內（米白釉）
+  // Inside of the bowl (off-white glaze)
   g.beginPath();
   g.ellipse(0, rimY, rx, ry, 0, 0, Math.PI * 2);
   const inside = g.createRadialGradient(0.1 * rx, rimY + ry * 0.4, 0, 0, rimY, rx);
@@ -542,7 +542,7 @@ const DRAW = { block: drawBlock, bottle: drawBottle, can: drawCan, box: drawBox,
 
 export default {
   id: 'tap-board',
-  label: '敲敲板',
+  label: 'Tapping board',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 40h40" opacity=".45"/><rect x="8" y="28" width="12" height="12" rx="1.5"/><path d="M28 40v-14c0-2 1.5-3 3-4v-6h4v6c1.5 1 3 2 3 4v14"/><path d="M16 12l3 4M22 9v5M28 12l-3 4" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -553,7 +553,7 @@ export default {
       kind,
       ...KINDS[kind],
       seed: seed + i * 7919,
-      k: rand(0.9, 1.12), // 每個物件自己的音高
+      k: rand(0.9, 1.12), // Each object's own pitch
       x: 0,
       y: 0,
       s: 1,
@@ -578,7 +578,7 @@ export default {
     let removeHint = null;
     let doneTimer = 0;
     let finished = false;
-    const last = new Map(); // 每個指標上一次碰到的物件與位置
+    const last = new Map(); // Last object and position touched by each pointer
 
     const renderSprite = (o) => {
       const s = o.s;
@@ -593,7 +593,7 @@ export default {
       g.setTransform(dpr, 0, 0, dpr, (w / 2) * dpr, (h - pad) * dpr);
       DRAW[o.kind](g, s, seeded(o.seed));
       o.sprite = { c, ox: w / 2, oy: h - pad, w, h };
-      // 亮起來時的柔光：低解析度的剪影疊幾次位移當作模糊，再放大
+      // Soft glow when lit: stack a few offset copies of a low-res silhouette as a blur, then scale it up
       const P = 0.22 * s + 10;
       const k = 0.25;
       const hc = document.createElement('canvas');
@@ -629,13 +629,13 @@ export default {
       g.scale(dpr, dpr);
       const W = v.w;
       const H = v.h;
-      // 牆
+      // Wall
       const wall = g.createLinearGradient(0, 0, 0, tableY);
       wall.addColorStop(0, '#1a1816');
       wall.addColorStop(1, '#262220');
       g.fillStyle = wall;
       g.fillRect(0, 0, W, tableY);
-      // 桌面：深胡桃木，越遠越暗
+      // Tabletop: dark walnut, darker toward the back
       const tb = g.createLinearGradient(0, tableY, 0, H);
       tb.addColorStop(0, '#2c2119');
       tb.addColorStop(0.35, '#3f2e21');
@@ -657,12 +657,12 @@ export default {
         g.lineWidth = 0.6 + rnd() * 1.2;
         g.stroke();
       }
-      // 桌緣
+      // Table edge
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.fillRect(0, tableY - 2, W, 2);
       g.fillStyle = 'rgba(255,214,170,0.1)';
       g.fillRect(0, tableY, W, 1);
-      // 檯燈的光暈
+      // Desk lamp glow
       const cx = items.reduce((a, o) => a + o.x, 0) / items.length;
       const cy = items.reduce((a, o) => a + o.y, 0) / items.length;
       const R = Math.max(W, H) * 0.6;
@@ -677,7 +677,7 @@ export default {
       vig.addColorStop(1, 'rgba(0,0,0,0.45)');
       g.fillStyle = vig;
       g.fillRect(0, 0, W, H);
-      // 影子
+      // Shadows
       for (const o of items) {
         const rw = o.w * o.s * 0.62;
         const cx0 = o.x + o.s * 0.05;
@@ -693,7 +693,7 @@ export default {
         g.fill();
         g.restore();
       }
-      // 玻璃瓶透下來的綠光
+      // Green light passing through the glass bottle
       const b = byKind.bottle;
       const bx = b.x + b.s * 0.32;
       const caus = g.createRadialGradient(bx, b.y + b.s * 0.02, 0, bx, b.y + b.s * 0.02, b.s * 0.25);
@@ -748,9 +748,9 @@ export default {
       removeHint = api.hint({ x: o.x, y: o.y - o.h * o.s * 0.45 });
     }
 
-    /* ---------- 敲 ---------- */
+    /* ---------- Striking ---------- */
 
-    // 由前排往後排找，前排蓋住後排
+    // Search from the front row to the back, since front rows cover back rows
     const hit = (p) => {
       for (let r = rows.length - 1; r >= 0; r--) {
         for (const k of rows[r]) {
@@ -816,7 +816,7 @@ export default {
         const now = performance.now();
         const spd = (Math.hypot(p.x - prev.x, p.y - prev.y) / Math.max(1, now - prev.t)) * 1000;
         const o = hit(p);
-        // 滑進新的物件才敲；滑得越快越大力
+        // Strike only when sliding onto a new object; faster slides strike harder
         if (o && o !== prev.o) tap(o, p, clamp(spd / 900, 0.5, 1.2) * rand(0.9, 1.1));
         last.set(p.id, { o, x: p.x, y: p.y, t: now });
       },
@@ -825,14 +825,14 @@ export default {
       },
     });
 
-    /* ---------- 畫 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawItem = (o) => {
       const sp = o.sprite;
       const s = o.s;
       const gl = o.glow;
       if (gl > 0.01) {
-        // 桌面上暖暖的光
+        // Warm light on the tabletop
         const rw = o.w * s * 0.95;
         ctx.save();
         ctx.translate(o.x, o.y);
@@ -847,7 +847,7 @@ export default {
         ctx.restore();
       }
       ctx.save();
-      // 繞著傾斜那一側的底角搖
+      // Rock around the bottom corner on the tilting side
       const side = Math.sign(o.ang) * o.w * s * 0.42;
       ctx.translate(o.x + side, o.y);
       ctx.rotate(o.ang);
@@ -877,7 +877,7 @@ export default {
         ctx.globalAlpha = 1;
       }
       ctx.restore();
-      // 敲滿的那一下：底部擴散一圈光
+      // On the strike that completes an object, a ring of light spreads from its base
       if (o.ring > 0 && !reducedMotion) {
         ctx.save();
         ctx.translate(o.x, o.y);
@@ -894,7 +894,7 @@ export default {
     const stopLoop = loop((dt) => {
       let moving = false;
       for (const o of items) {
-        // 阻尼彈簧
+        // Damped spring
         const w0 = Math.PI * 2 * o.hz;
         for (let i = 0; i < 2; i++) {
           const h = dt / 2;

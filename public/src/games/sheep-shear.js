@@ -1,19 +1,19 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 剪羊毛：拖著電剪推過蓬鬆的羊毛，剪下來的毛像毯子一樣翻開、滑落、堆在地上。
-// 剃掉九成五，羊抖一抖；接著換一隻羊駝。
+// Sheep shearing: drag the clippers through the fluffy fleece; the cut wool peels open like a blanket, slides off and piles up on the ground.
+// At 95% shorn, the sheep shakes itself off; then an alpaca takes its place.
 
 const TOP = 76;
 const SIDE = 12;
 const GOAL = 0.95;
 const TAU = Math.PI * 2;
-const WW = 420; // 世界寬高
+const WW = 420; // World width and height
 const WH = 400;
-const FY = 338; // 地面
-const CW = 46; // 刀頭寬
+const FY = 338; // Ground
+const CW = 46; // Clipper head width
 const CR = CW / 2;
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bufs = null;
 function buffers(ac) {
@@ -36,7 +36,7 @@ function buffers(ac) {
   const white = ac.createBuffer(1, sr, sr);
   const wd = white.getChannelData(0);
   for (let i = 0; i < wd.length; i++) wd[i] = Math.random() * 2 - 1;
-  // 沙沙聲的顆粒包絡：稀一點、每顆長一點（毛被剪斷）
+  // Grain envelope for the rustle: sparser, with each grain a bit longer (wool being cut)
   const gr = 8000;
   const grain = ac.createBuffer(1, gr, gr);
   const gd = grain.getChannelData(0);
@@ -53,7 +53,7 @@ function buffers(ac) {
   return bufs;
 }
 
-// 電剪：110Hz 方波 + 2–4kHz 帶通雜訊；剪到毛時加上沙沙聲、馬達稍微吃力降頻
+// Clippers: 110Hz square wave + 2–4kHz band-passed noise; cutting wool adds a rustle, and the motor slows slightly under load
 function clipperVoice(ac, out, b) {
   const master = ac.createGain();
   master.gain.value = 0;
@@ -78,7 +78,7 @@ function clipperVoice(ac, out, b) {
   const ng = ac.createGain();
   ng.gain.value = 0.06;
   ns.connect(bp).connect(ng).connect(master);
-  // 沙沙：粉紅雜訊 → 帶通 → 顆粒 AM
+  // Rustle: pink noise → band-pass → grain AM
   const rs = ac.createBufferSource();
   rs.buffer = b.pink;
   rs.loop = true;
@@ -141,7 +141,7 @@ function clipperVoice(ac, out, b) {
   };
 }
 
-/* ---------- 造型（世界座標，面向右） ---------- */
+/* ---------- Shapes (world coordinates, facing right) ---------- */
 
 const SHEEP = {
   fleece: [
@@ -184,7 +184,7 @@ const ALPACA = {
 
 const rgb = (c, a = 1, k = 1) => `rgba(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0},${a})`;
 
-// 蓬鬆的雲朵輪廓：形狀本身 + 沿邊緣一圈小圓
+// Fluffy cloud outline: the shape itself + a ring of small circles along the edge
 function cloudPath(parts) {
   const p = new Path2D();
   const addRing = (pts, r) => {
@@ -245,7 +245,7 @@ function shapePath(parts) {
   return p;
 }
 
-// 一團捲毛的小圖：下方陰影、漸層主體、捲紋
+// Sprite for one tuft of curls: shadow underneath, gradient body, curl lines
 function lumpSprite(w, res) {
   const s = Math.ceil(28 * res);
   const c = document.createElement('canvas');
@@ -286,7 +286,7 @@ const mkLayer = (x, y, w, h, res) => {
   return { c, g, x, y, w, h };
 };
 
-// 腳
+// Legs
 function drawLegs(g, L, back) {
   L.xs.forEach((x, i) => {
     const isBack = i % 2 === 0;
@@ -311,12 +311,12 @@ function drawLegs(g, L, back) {
 }
 
 function sheepHead(g, lump) {
-  // 後耳
+  // Back ear
   g.fillStyle = '#e0cab8';
   g.beginPath();
   g.ellipse(311, 132, 18, 7.5, -0.55, 0, TAU);
   g.fill();
-  // 臉
+  // Face
   const face = g.createRadialGradient(330, 138, 4, 340, 152, 40);
   face.addColorStop(0, '#fbf2e6');
   face.addColorStop(1, '#e2cdb6');
@@ -327,7 +327,7 @@ function sheepHead(g, lump) {
   g.strokeStyle = 'rgba(140,110,80,0.25)';
   g.lineWidth = 1;
   g.stroke();
-  // 前耳
+  // Front ear
   g.fillStyle = '#ead6c4';
   g.beginPath();
   g.ellipse(370, 130, 18, 7.5, 0.45, 0, TAU);
@@ -336,14 +336,14 @@ function sheepHead(g, lump) {
   g.beginPath();
   g.ellipse(372, 131, 11, 3.6, 0.45, 0, TAU);
   g.fill();
-  // 頭頂一撮毛
+  // Tuft of wool on top of the head
   for (let i = 0; i < 16; i++) {
     const a = rand(0, TAU);
     const d = Math.sqrt(Math.random()) * 15;
     const r = rand(5.5, 8);
     g.drawImage(lump, 333 + Math.cos(a) * d * 1.2 - r * 1.4, 121 + Math.sin(a) * d * 0.7 - r * 1.4, r * 2.8, r * 2.8);
   }
-  // 腮紅、鼻子、嘴
+  // Blush, nose, mouth
   g.fillStyle = 'rgba(232,140,128,0.32)';
   g.beginPath();
   g.ellipse(326, 168, 7, 4.2, 0, 0, TAU);
@@ -365,7 +365,7 @@ function sheepHead(g, lump) {
 }
 
 function alpacaHead(g, lump) {
-  // 香蕉耳
+  // Banana-shaped ears
   for (const [x, y, r] of [[294, 22, -0.25], [322, 18, 0.2]]) {
     g.fillStyle = '#b98b5f';
     g.beginPath();
@@ -387,7 +387,7 @@ function alpacaHead(g, lump) {
   g.beginPath();
   g.ellipse(320, 88, 16, 13, -0.2, 0, TAU);
   g.fill();
-  // 頭頂毛球
+  // Pom-pom of wool on top of the head
   for (let i = 0; i < 22; i++) {
     const a = rand(0, TAU);
     const d = Math.sqrt(Math.random()) * 17;
@@ -430,7 +430,7 @@ function buildAnimal(kind, res) {
   const skinPath = shapePath(A.skin);
   const probe = document.createElement('canvas').getContext('2d');
 
-  // 羊毛範圍
+  // Extent of the fleece
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -449,7 +449,7 @@ function buildAnimal(kind, res) {
   const bw = x1 - x0 + pad * 2;
   const bh = y1 - y0 + pad * 2;
 
-  // 剃好的身體
+  // Shorn body
   const skin = mkLayer(bx, by, bw, bh, res);
   {
     const g = skin.g;
@@ -473,10 +473,10 @@ function buildAnimal(kind, res) {
     g.fillStyle = sh;
     g.fillRect(bx, by, bw, bh);
     g.restore();
-    g.clip(skinPath); // 之後的剃痕只畫在身上
+    g.clip(skinPath); // Later shear marks draw only on the body
   }
 
-  // 羊毛：底色 + 由上往下疊的捲毛 + 整體光影
+  // Fleece: base color + curls stacked from top to bottom + overall shading
   const fleece = mkLayer(bx, by, bw, bh, res);
   const cells = [];
   {
@@ -500,7 +500,7 @@ function buildAnimal(kind, res) {
     sh.addColorStop(1, 'rgba(70,50,30,0.3)');
     g.fillStyle = sh;
     g.fillRect(bx, by, bw, bh);
-    // 毛尖沾的灰
+    // Dust on the wool tips
     for (let i = 0; i < 10; i++) {
       const x = bx + Math.random() * bw;
       const y = by + Math.random() * bh;
@@ -513,7 +513,7 @@ function buildAnimal(kind, res) {
     }
     g.globalCompositeOperation = 'destination-out';
   }
-  // 羊毛的影子（低解析，柔和）
+  // Fleece shadow (low resolution, soft)
   const shadow = mkLayer(bx, by, bw, bh, res * 0.35);
   shadow.g.drawImage(fleece.c, bx, by, bw, bh);
   shadow.g.globalCompositeOperation = 'source-in';
@@ -521,7 +521,7 @@ function buildAnimal(kind, res) {
   shadow.g.fillRect(bx, by, bw, bh);
   shadow.g.globalCompositeOperation = 'destination-out';
 
-  // 覆蓋率網格：只算羊毛範圍內
+  // Coverage grid: counts only the area within the fleece
   const CS = CR * 0.6;
   const GX = Math.ceil(bw / CS);
   const GY = Math.ceil(bh / CS);
@@ -546,7 +546,7 @@ function buildAnimal(kind, res) {
   if (kind === 'sheep') sheepHead(head.g, lump);
   else alpacaHead(head.g, lump);
 
-  // 地上的毛堆
+  // Wool pile on the ground
   const pile = mkLayer(0, FY - 90, WW, WH - FY + 90, res);
 
   return {
@@ -557,7 +557,7 @@ function buildAnimal(kind, res) {
   };
 }
 
-// 軟刷子：中間全透、邊緣漸淡，剪過的邊緣毛茸茸
+// Soft brush: fully transparent in the middle and fading at the edges, so cut edges look fuzzy
 function brushSprite() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -571,7 +571,7 @@ function brushSprite() {
   return c;
 }
 
-// 墊子：編織的圓形草蓆
+// Mat: a round woven straw mat
 function drawMat(g) {
   g.save();
   g.translate(210, FY + 10);
@@ -604,17 +604,17 @@ function drawMat(g) {
   g.fillRect(0, 0, WW, WH);
 }
 
-// 電剪（本地座標：刀頭中心在原點，朝 +x）
+// Clippers (local coordinates: head center at the origin, pointing +x)
 function drawClipper(g, run, lift) {
   const s = lift ? 1.04 : 1;
   g.save();
   g.scale(s, s);
-  // 影子
+  // Shadow
   g.fillStyle = `rgba(0,0,0,${lift ? 0.2 : 0.3})`;
   g.beginPath();
   g.roundRect(-82 + (lift ? 6 : 3), -14 + (lift ? 9 : 5), 86, 28, 14);
   g.fill();
-  // 電線
+  // Cord
   g.strokeStyle = '#2a2623';
   g.lineWidth = 5;
   g.lineCap = 'round';
@@ -622,7 +622,7 @@ function drawClipper(g, run, lift) {
   g.moveTo(-80, 0);
   g.bezierCurveTo(-110, 4, -120, 30, -150, 34);
   g.stroke();
-  // 機身
+  // Body
   const body = g.createLinearGradient(0, -14, 0, 14);
   body.addColorStop(0, '#59524b');
   body.addColorStop(0.45, '#3a3531');
@@ -637,7 +637,7 @@ function drawClipper(g, run, lift) {
   g.beginPath();
   g.roundRect(-78, -10, 58, 5, 3);
   g.fill();
-  // 齒輪頭：往刀頭變寬
+  // Gear housing: widens toward the head
   const neck = g.createLinearGradient(0, -CR, 0, CR);
   neck.addColorStop(0, '#a9a49b');
   neck.addColorStop(0.5, '#e2ded5');
@@ -650,7 +650,7 @@ function drawClipper(g, run, lift) {
   g.lineTo(-20, 12);
   g.closePath();
   g.fill();
-  // 梳齒
+  // Comb teeth
   const n = 11;
   g.fillStyle = '#cfcac0';
   for (let i = 0; i < n; i++) {
@@ -663,7 +663,7 @@ function drawClipper(g, run, lift) {
   g.beginPath();
   g.roundRect(-9, -CR + 1, 7, CW - 2, 2);
   g.fill();
-  // 刀片：開著時左右快速擺動
+  // Blade: oscillates quickly side to side while running
   const j = run ? rand(-1.2, 1.2) : 0;
   g.fillStyle = '#e9e5dc';
   g.beginPath();
@@ -677,7 +677,7 @@ function drawClipper(g, run, lift) {
 
 export default {
   id: 'sheep-shear',
-  label: '剪羊毛',
+  label: 'Sheep shearing',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 30a7 7 0 0 1 2-12a8 8 0 0 1 13-5a8 8 0 0 1 13 4a7 7 0 0 1 1 13"/><path d="M14 30v9M33 30v9" opacity=".55"/><path d="M38 22l7 5" opacity=".55"/><path d="M15 30h23" stroke-dasharray="2 4" opacity=".55"/></svg>`,
 
   mount(stage, api) {
@@ -720,7 +720,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let ac = null;
     let out = null;
     let B = null;
@@ -734,7 +734,7 @@ export default {
       motor = clipperVoice(ac, out, B);
     };
     const live = () => ac && ac.state === 'running' && voices < 14;
-    // 毛落地：低通雜訊 + 低沉正弦，軟軟的
+    // Wool landing: low-passed noise + a deep sine, soft
     const thud = (gain) => {
       if (!live()) return;
       voices += 2;
@@ -767,7 +767,7 @@ export default {
         og.disconnect();
       };
     };
-    // 叫聲：羊是帶顫音的「咩」，羊駝是鼻音的哼
+    // Calls: a vibrato "baa" for the sheep, a nasal hum for the alpaca
     const call = (kind, gain = 1) => {
       if (!live()) return;
       voices += 1;
@@ -811,8 +811,8 @@ export default {
       };
     };
 
-    /* ---------- 剪 ---------- */
-    let strip = null; // 正在翻開的那一條毛
+    /* ---------- Shearing ---------- */
+    let strip = null; // The strip of wool currently peeling open
     const falling = [];
     const tufts = [];
     let noCut = 0;
@@ -843,7 +843,7 @@ export default {
         }
       }
       an.done += n;
-      // 梳齒留下的細直紋
+      // Fine straight lines left by the comb teeth
       if (!n) {
         combAt = null;
         return 0;
@@ -871,7 +871,7 @@ export default {
     };
 
     const geom = (s, full) => {
-      // 每一點：折線 B（剪口邊）、外緣 O（翻過去的毛）
+      // Per point: fold line B (the cut edge) and outer edge O (the flipped-over wool)
       const pts = s.pts;
       const m = pts.length;
       const cum = [0];
@@ -899,7 +899,7 @@ export default {
       return { Bs, Os };
     };
 
-    // 每一點帶幾顆捲毛：v 是從折線到外緣的位置
+    // Each point carries a few curls: v is the position from the fold line to the outer edge
     const mkPt = (x, y) => {
       const l = [];
       for (let i = 0; i < 8; i++) {
@@ -939,7 +939,7 @@ export default {
       falling.push({ Bs, Os, L: s.pts.map((p) => p.l), cx, cy, x: 0, y: 0, vx: rand(-15, 15), vy: rand(-20, 10), a: 0, va: rand(-0.9, 0.9), an: s.an, t: 0 });
     };
 
-    // 落到地上：壓扁畫進毛堆
+    // Landing on the ground: flatten it and draw it into the pile
     const land = (f) => {
       const an = f.an;
       const tr = (p) => {
@@ -956,7 +956,7 @@ export default {
         x1 = Math.max(x1, p[0]);
       }
       const g = an.pile.g;
-      // 寬的毛毯分成幾座小丘，高低不一，越堆越高
+      // Split a wide blanket into several mounds of varying height; the pile grows taller over time
       const parts = Math.max(1, Math.round((x1 - x0) / 46));
       const pw = (x1 - x0) / parts;
       for (let q = 0; q < parts; q++) {
@@ -992,9 +992,9 @@ export default {
       api.haptic(8);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let pid = null;
-    let pos = { x: 70, y: FY + 6 }; // 電剪位置（世界）
+    let pos = { x: 70, y: FY + 6 }; // Clipper position (world)
     let ang = -0.5;
     let lift = true;
     let lastT = 0;
@@ -1057,7 +1057,7 @@ export default {
           if (noCut > 26) detach();
         }
       }
-      // 剪到臉附近：眨眼、小小叫一聲
+      // Shearing near the face: a blink and a small call
       const H = an.A.head;
       if (Math.hypot(b.x - H.x, b.y - H.y) < H.r && clock - tickleAt > 1.4) {
         tickleAt = clock;
@@ -1074,7 +1074,7 @@ export default {
       phase = 'shake';
       pt = 0;
       motor?.set(0, false);
-      // 剩下的零星毛被抖掉
+      // Leftover stray wool shakes off
       for (let i = 0; i < 26; i++) {
         const id = an.cells[Math.floor(Math.random() * an.cells.length)];
         if (an.cut[id] && Math.random() < 0.7) continue;
@@ -1141,7 +1141,7 @@ export default {
       ang += d * clamp(len / 40, 0.05, 0.25);
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const drawLayer = (L, alpha = 1) => {
       if (alpha <= 0) return;
       ctx.globalAlpha = alpha;
@@ -1149,7 +1149,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    // 一片剪下來的毛：柔邊底色 + 跟著翻開位置走的捲毛；map 用來把它壓扁成毛堆
+    // A sheared piece of wool: soft-edged base color + curls that follow the peel position; map flattens it into the pile
     const fleeceMat = (g, Bs, Os, L, an, map) => {
       const P = map ? (p) => map(p) : (p) => p;
       const poly = (dx = 0, dy = 0) => {
@@ -1177,7 +1177,7 @@ export default {
       g.lineWidth = CW * 0.18;
       g.fill();
       g.stroke();
-      // 折線：一道淡淡的折痕影子
+      // Fold line: a faint crease shadow
       if (!map) {
         g.beginPath();
         Bs.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
@@ -1198,7 +1198,7 @@ export default {
     const drawAnimal = (an, dx) => {
       ctx.save();
       ctx.translate(dx, 0);
-      // 墊子上的影子
+      // Shadow on the mat
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath();
       ctx.ellipse(an.A.mid + 4, FY + 2, 118, 11, 0, 0, TAU);
@@ -1220,7 +1220,7 @@ export default {
         fleeceMat(ctx, Bs, Os, strip.pts.map((p) => p.l), an);
       }
       drawLayer(an.head);
-      // 眼睛（會眨）
+      // Eyes (they blink)
       const shut = blink > 0 && an === animals[ai];
       for (const [x, y, r] of EYES[an.kind]) {
         if (shut) {
@@ -1292,7 +1292,7 @@ export default {
       ctx.restore();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const stopLoop = loop((dt) => {
       clock += dt;
       const held = pid !== null;
@@ -1313,7 +1313,7 @@ export default {
         if (idle > 0.4 && strip) detach();
       }
 
-      // 眨眼
+      // Blinking
       blinkIn -= dt;
       if (blinkIn <= 0) {
         blink = 0.14;
@@ -1325,7 +1325,7 @@ export default {
         if (blink <= 0) dirty = true;
       }
 
-      // 掉落的毛毯
+      // Falling wool blankets
       for (let i = falling.length - 1; i >= 0; i--) {
         const f = falling[i];
         f.t += dt;

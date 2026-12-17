@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, shuffle, seeded, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 脆皮捏捏：仿真食物造型的軟捏捏，外面包一層薄脆的蠟殼（殼預先切成 Voronoi 碎片）。
-// 按住施壓：裂紋從按壓點長出來，越壓越多、越大，殼片剝落掉到盤子上；
-// 殼掉一半多時內餡爆漿；殼剝乾淨後再揉兩下，換下一顆。三顆都完成就結束。
+// Crispy squishy: a soft squishy shaped like real food, wrapped in a thin, crisp wax shell (the shell is pre-cut into Voronoi pieces).
+// Press and hold: cracks grow from the press point, more and bigger the longer you press, and shell pieces flake off onto the plate;
+// once over half the shell is gone, the filling bursts out; after the shell is fully peeled, a couple more squeezes bring the next one. The game ends after three.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const CELLS = 46;
 
-/* ---------- 聲音：預先合成好的短顆粒，播放時只要一個 buffer + 一個 gain ---------- */
+/* ---------- Sound: short pre-synthesized grains; playback needs only one buffer + one gain ---------- */
 
 let bank = null;
 const ends = [];
@@ -26,7 +26,7 @@ function getBank() {
     for (let i = 0; i < n; i++) d[i] /= pk || 1;
     return buf;
   };
-  // 雜訊經過二階共振：蠟殼的脆裂顆粒
+  // Noise through a second-order resonator: crackle grains of the wax shell
   const grain = (f, r, te, len) => mk(len, (d, n) => {
     const w = (TAU * f) / sr;
     const c = 2 * r * Math.cos(w);
@@ -40,7 +40,7 @@ function getBank() {
       d[i] = y;
     }
   });
-  // 幾個衰減正弦疊加：殼片落盤的小 tick
+  // A few decaying sines summed: the small tick of a shell piece hitting the plate
   const modal = (f, te, len) => mk(len, (d, n) => {
     const parts = [[1, 1, 1], [2.31, 0.5, 0.6], [3.93, 0.28, 0.35]];
     for (let i = 0; i < n; i++) {
@@ -50,7 +50,7 @@ function getBank() {
       d[i] = s;
     }
   });
-  // 往上滑的正弦：黏液裡的氣泡
+  // Rising sine: bubbles in the goo
   const bubble = (f0, len) => mk(len, (d, n) => {
     let ph = 0;
     for (let i = 0; i < n; i++) {
@@ -90,7 +90,7 @@ function play(buf, gain, rate = 1, when = 0) {
   s.onended = () => { s.disconnect(); g.disconnect(); };
 }
 
-// 冪律振幅：大量小聲、少數大聲（p(E) ∝ E^-1.1）
+// Power-law amplitudes: many quiet, few loud (p(E) ∝ E^-1.1)
 const powerE = () => (1.42 - 0.42 * Math.random()) ** -10;
 
 function crackle(count, spread, gain = 1) {
@@ -105,7 +105,7 @@ function crackle(count, spread, gain = 1) {
   }
 }
 
-// 爆漿：低頻悶響 + 往下掃的低通雜訊 + 幾顆氣泡
+// Burst: a low thud + downward-sweeping low-passed noise + a few bubbles
 function splat(big = 1) {
   const a = audioContext();
   if (a.state !== 'running') return;
@@ -142,7 +142,7 @@ function splat(big = 1) {
   for (let i = 0; i < n; i++) play(b.bubbles[(Math.random() * b.bubbles.length) | 0], rand(0.12, 0.3) * big, rand(0.85, 1.3), 0.03 + Math.random() * 0.35);
 }
 
-/* ---------- 幾何 ---------- */
+/* ---------- Geometry ---------- */
 
 const ring = (f, n = 80) => Array.from({ length: n }, (_, i) => f((i / n) * TAU));
 
@@ -175,7 +175,7 @@ function nearestOnPoly(pts, x, y) {
   return best;
 }
 
-// 半平面切凸多邊形；每個頂點第三個值記「從它出發那條邊」的鄰居編號（-1 是外框）
+// Clip a convex polygon by a half-plane; each vertex's third value stores the neighbor index for the edge that starts at it (-1 is the outer boundary)
 function clipLabeled(pts, f, label) {
   const out = [];
   for (let k = 0; k < pts.length; k++) {
@@ -208,11 +208,11 @@ function voronoi(seeds, box) {
   });
 }
 
-/* ---------- 造型與材質（單位座標，約 -1..1，y 往下） ---------- */
+/* ---------- Shapes and materials (unit coordinates, about -1..1, y pointing down) ---------- */
 
 const sg = (x) => (x < 0 ? -1 : 1);
 
-// 徑向漸層的光影：光從左上來
+// Radial gradient shading: light comes from the top-left
 function shade(g, R, stops, lx = -0.32, ly = -0.42, r1 = 1.2, cy = 0) {
   const gr = g.createRadialGradient(lx * R, ly * R, 0.04 * R, -0.04 * R, cy * R, r1 * R);
   stops.forEach(([o, c]) => gr.addColorStop(o, c));
@@ -245,7 +245,7 @@ function dots(g, R, rnd, n, r0, r1, col) {
 }
 
 const FOODS = {
-  // 鵝蛋：蛋殼米白帶細斑點，裡面是 Q 白的水煮蛋，爆出蛋黃
+  // Goose egg: off-white shell with fine speckles over springy boiled egg white; yolk bursts out
   egg: {
     pts: ring((t) => [0.76 * Math.sin(t) * (1 - 0.12 * Math.cos(t)), -Math.cos(t)]),
     scale: 1,
@@ -265,7 +265,7 @@ const FOODS = {
       gloss(g, R, -0.3, -0.48, 0.18, 0.08, -0.6, 0.85);
     },
   },
-  // 青蘋果：亮綠蠟殼，裡面是奶油色果肉，爆出焦糖
+  // Green apple: glossy green wax shell over cream-colored flesh; caramel bursts out
   apple: {
     pts: ring((t) => {
       const a = t > Math.PI ? t - TAU : t;
@@ -329,7 +329,7 @@ const FOODS = {
       g.restore();
     },
   },
-  // 芒果糯米飯：下面是糯米、上面鋪芒果片，中間淋一道椰奶，爆出芒果泥
+  // Mango sticky rice: sticky rice below, mango slices on top, a drizzle of coconut milk across the middle; mango purée bursts out
   mango: {
     pts: ring((t) => {
       const c = Math.cos(t);
@@ -361,7 +361,7 @@ const FOODS = {
         g.stroke();
         g.restore();
       }
-      // 芒果片
+      // Mango slices
       g.save();
       g.beginPath();
       g.moveTo(-1.2 * R, -1 * R);
@@ -396,7 +396,7 @@ const FOODS = {
         g.restore();
       }
       g.restore();
-      // 椰奶
+      // Coconut milk
       g.beginPath();
       for (let x = -1.1; x <= 1.11; x += 0.04) g.lineTo(x * R, (edge(x) + 0.01 * Math.sin(x * 19)) * R);
       g.strokeStyle = '#fdfaf2';
@@ -414,7 +414,7 @@ const FOODS = {
       gloss(g, R, -0.4, -0.32, 0.16, 0.07, -0.5, 0.75);
     },
   },
-  // 牛奶磚：金黃酥皮包著雪白的牛奶凍，爆出奶黃
+  // Milk brick: golden crust around snow-white milk jelly; custard bursts out
   milk: {
     pts: ring((t) => {
       const c = Math.cos(t);
@@ -427,7 +427,7 @@ const FOODS = {
     rim: '#ffe7b0',
     crumb: '#e8b261',
     shell(g, R, rnd) {
-      // 金黃酥皮：底色 + 一粒一粒的麵包粉
+      // Golden crust: base color + individual breadcrumbs
       shade(g, R, [[0, '#f7d58f'], [0.4, '#e9b25e'], [0.8, '#c9843a'], [1, '#9c5e24']]);
       for (let i = 0; i < 520; i++) {
         const x = rnd() * 2.2 - 1.1;
@@ -445,7 +445,7 @@ const FOODS = {
       lg.addColorStop(1, 'rgba(90,40,10,0.2)');
       g.fillStyle = lg;
       g.fillRect(-R, -R, 2 * R, 2 * R);
-      // 頂面亮一點
+      // Slightly brighter top face
       g.beginPath();
       g.moveTo(-0.84 * R, -0.42 * R);
       g.bezierCurveTo(-0.6 * R, -0.3 * R, 0.6 * R, -0.3 * R, 0.84 * R, -0.42 * R);
@@ -468,7 +468,7 @@ const FOODS = {
       gloss(g, R, -0.4, -0.52, 0.18, 0.07, -0.3, 0.85);
     },
   },
-  // 甜甜圈：草莓糖霜 + 彩色糖粒，裡面是蓬鬆麵包，爆出果醬
+  // Donut: strawberry icing + rainbow sprinkles over fluffy bread; jam bursts out
   donut: {
     pts: ring((t) => [0.98 * Math.sin(t) * (1 + 0.012 * Math.sin(5 * t + 1)), -0.74 * Math.cos(t) * (1 + 0.012 * Math.sin(5 * t + 1)) + 0.04]),
     hole: { x: 0, y: 0.03, rx: 0.27, ry: 0.15 },
@@ -478,9 +478,9 @@ const FOODS = {
     rim: '#fff0f2',
     crumb: '#ef9fae',
     shell(g, R, rnd) {
-      // 麵包側邊
+      // Side of the bread
       shade(g, R, [[0, '#f0c98a'], [0.5, '#d9a258'], [0.85, '#b57434'], [1, '#8d5525']], -0.3, -0.3, 1.2, 0.1);
-      // 糖霜（下緣有垂滴）
+      // Icing (with drips along the bottom edge)
       const icing = new Path2D();
       for (let i = 0; i <= 96; i++) {
         const t = (i / 96) * TAU;
@@ -504,7 +504,7 @@ const FOODS = {
       g.fillStyle = ig;
       g.fill(icing, 'evenodd');
       g.restore();
-      // 洞裡的內壁
+      // Inner wall of the hole
       glow(g, 0, -0.06 * R, 0.4 * R, 'rgba(90,40,20,0.2)');
       g.save();
       g.clip(icing, 'evenodd');
@@ -545,7 +545,7 @@ for (const F of Object.values(FOODS)) {
   F.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-// 一顆捏捏：種子點、碎片、裂縫
+// One squishy: seed points, pieces, cracks
 function makeSquishy(kind, seed) {
   const F = FOODS[kind];
   const rnd = seeded(seed);
@@ -567,7 +567,7 @@ function makeSquishy(kind, seed) {
   }
   const polys = voronoi(seeds, [x0 - 0.2, y0 - 0.2, x1 + 0.2, y1 + 0.2]);
   const cells = polys.map((poly) => ({ poly, w: 0, cx: 0, cy: 0, dmg: 0, thr: lerp(0.85, 1.3, rnd()), on: true, nb: [] }));
-  // 用格點估每片在身體內的面積與重心
+  // Estimate each piece's area and centroid inside the body from grid samples
   let total = 0;
   const step = 0.045;
   for (let y = y0; y <= y1; y += step) {
@@ -606,7 +606,7 @@ function makeSquishy(kind, seed) {
 
 export default {
   id: 'crispy-squishy',
-  label: '脆皮捏捏',
+  label: 'Crispy squishy',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 5c-7.5 0-12.5 11-12.5 20a12.5 12.5 0 0 0 25 0C36.5 16 31.5 5 24 5z"/><path d="M16.5 22l4.5 3 3.5-4.5 4 4 3.5-2" opacity=".6"/><path d="M39 38.5l3.5 1.5-1.5 3.5M8 40l-2.5 2" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -623,12 +623,12 @@ export default {
     let plate = null;
     let shadowSpr = null;
 
-    let hold = null; // 正在按的指標 {x, y, q:[單位座標]}
-    let P = 0; // 壓力 0..1
-    let sq = 0; // 壓扁量
+    let hold = null; // Pointer currently pressing {x, y, q:[unit coordinates]}
+    let P = 0; // Pressure 0..1
+    let sq = 0; // Squash amount
     let sqV = 0;
     let dentA = 0;
-    let wob = 0; // 落地的小晃動
+    let wob = 0; // Small wobble after landing
     let wobT = 1;
     let slide = 0;
     let trans = null; // {kind:'out'|'in', t}
@@ -639,7 +639,7 @@ export default {
     let kneadPressed = false;
     let squeezed = false;
     let lastBuild = 0;
-    let crackE = 0; // 這一幀裂開的量，用來推聲音密度
+    let crackE = 0; // Amount cracked this frame; drives the sound density
     let lastTickSnd = 0;
     let buzzAt = 0;
     let moveAcc = 0;
@@ -651,7 +651,7 @@ export default {
     const ooze = [];
     const drips = [];
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const mkCanvas = (w, h) => {
       const c = document.createElement('canvas');
@@ -712,7 +712,7 @@ export default {
       shadowSpr = { c: s, w: sw, h: sh };
     };
 
-    // 這一顆的離屏圖：殼、內餡、目前還黏著的殼層
+    // Offscreen images for this squishy: shell, filling, and the shell layer still attached
     const buildTex = () => {
       const F = S.F;
       const [x0, y0, x1, y1] = F.box;
@@ -771,7 +771,7 @@ export default {
       S.det = det;
       lg.save();
       lg.clip(T.path, 'evenodd');
-      // 殼的厚度：往右下偏一點的暗色剪影落在內餡上
+      // Shell thickness: a dark silhouette, offset slightly down-right, falls on the filling
       lg.save();
       lg.translate(0.8, 1.6);
       lg.fillStyle = 'rgba(50,28,8,0.3)';
@@ -784,7 +784,7 @@ export default {
       lg.clip(att);
       lg.drawImage(T.shellC, T.ox, T.oy, T.tw, T.th);
       lg.restore();
-      // 斷口的亮邊
+      // Bright edges along the breaks
       lg.beginPath();
       for (const e of S.edges) {
         if (S.cells[e.i].on !== S.cells[e.j].on) {
@@ -816,7 +816,7 @@ export default {
       cx = v.w / 2;
       const top = TOP + (ah - 2.75 * R) / 2 + 0.1 * R;
       baseY = top + 2.2 * R;
-      // 已經掉下來的東西跟著縮放
+      // Rescale things that have already fallen, too
       if (oldBase) {
         const k = R / oldR;
         const mv = (o) => {
@@ -859,11 +859,11 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 座標轉換 ---------- */
+    /* ---------- Coordinate conversion ---------- */
 
     const sxOf = () => 1 + sq * 0.5 + wob * 0.04;
     const syOf = () => 1 - sq - wob * 0.05;
-    // 畫面 → 單位座標（落在身體外就拉回最近的邊上）
+    // Screen → unit coordinates (points outside the body snap back to the nearest edge)
     const toUnit = (x, y) => {
       const ux = (x - cx - slide) / (sxOf() * R);
       const uy = ((y - baseY) / syOf() + S.baseL) / R;
@@ -883,7 +883,7 @@ export default {
     };
     const toWorld = (ux, uy) => [cx + ux * R * sxOf(), baseY + (uy * R - S.baseL) * syOf()];
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const detach = (c, i, push = 1) => {
       if (!c.on) return;
@@ -891,7 +891,7 @@ export default {
       S.gone += c.w;
       S.layerDirty = true;
       const T = S.tex;
-      // 這一片的小圖
+      // Sprite for this piece
       let bx0 = Infinity;
       let by0 = Infinity;
       let bx1 = -Infinity;
@@ -953,7 +953,7 @@ export default {
       if (S.marks.length > 14) S.marks.shift();
     };
 
-    // 表面往下流的一道：記錄走過的點，畫成平滑的粗線
+    // A trickle running down the surface: records the points it passes and draws them as a smooth thick line
     const addDrip = (x, y, r, sp) => drips.push({ pts: [[x, y]], x, y, r, sp, len: rand(0.35, 1.3) * R, gone: 0 });
     const spray = (x, y, n, s0, s1, r0, r1) => {
       for (let i = 0; i < n; i++) {
@@ -966,7 +966,7 @@ export default {
     const startBurst = (q) => {
       S.burst = true;
       const [x, y] = toWorld(q[0], q[1]);
-      // 留在破口的一大坨
+      // A big blob left at the opening
       ooze.push({ x, y, vx: 0, vy: 0, r: 0, r1: 0.17 * R, st: 'face', grow: true });
       ooze.push({ x: x + 0.08 * R, y: y + 0.05 * R, vx: 0, vy: 0, r: 0, r1: 0.11 * R, st: 'face', grow: true });
       for (let i = 0; i < 5; i++) addDrip(x + rand(-0.15, 0.15) * R, y + rand(0, 0.08) * R, rand(0.035, 0.07) * R, rand(30, 80));
@@ -995,7 +995,7 @@ export default {
         last = { x: p.x, y: p.y };
         getBank();
         if (S.phase === 'crack') {
-          // 一按下去就有一圈裂紋和第一聲脆響
+          // The first press makes a ring of cracks and the first crunch right away
           P = Math.max(P, 0.42);
           press(q, 0.72, 0.28);
           addMark(q);
@@ -1015,7 +1015,7 @@ export default {
         hold.x = p.x;
         hold.y = p.y;
         hold.q = toUnit(p.x, p.y);
-        // 拖過去也會一路裂開
+        // Dragging also cracks the shell along the way
         if (S.phase === 'crack' && moveAcc > R * 0.18) {
           moveAcc = 0;
           press(hold.q, 0.32, 0.2);
@@ -1033,10 +1033,10 @@ export default {
       },
     });
 
-    /* ---------- 更新 ---------- */
+    /* ---------- Update ---------- */
 
     const shake = () => {
-      // 殼只剩一點點：放手時全部抖落（剝落量一定會到 100%）
+      // Only a little shell left: shake it all off on release (so peeling always reaches 100%)
       const cur = S;
       cur.cells.forEach((c, i) => {
         if (!c.on) return;
@@ -1059,7 +1059,7 @@ export default {
     };
 
     const update = (dt) => {
-      // 轉場：整盤滑出去，下一盤滑進來
+      // Transition: the whole plate slides out and the next one slides in
       if (trans) {
         trans.t += dt / (trans.kind === 'out' ? 0.45 : 0.55);
         if (trans.kind === 'out') {
@@ -1088,7 +1088,7 @@ export default {
       if (hold) P += (1 - P) * (1 - Math.exp(-dt * 1.05));
       else P = Math.max(0, P - dt * 4);
 
-      // 壓扁量：殼還在時很硬，殼掉越多越軟；放手後軟芯慢慢回彈
+      // Squash: stiff while the shell is intact, softer as more shell falls off; after release, the soft core slowly springs back
       const soft = S.phase === 'crack' ? S.gone : 1;
       const target = P * lerp(0.05, 0.3, soft * soft);
       const prev = sq;
@@ -1106,7 +1106,7 @@ export default {
           const rad = 0.22 + 0.8 * P;
           press(hold.q, dt * (0.25 + 1.4 * P), rad);
         }
-        // 裂縫往外長
+        // Cracks grow outward
         for (const e of S.edges) {
           const ci = S.cells[e.i];
           const cj = S.cells[e.j];
@@ -1143,7 +1143,7 @@ export default {
       }
       hiss?.set(S.phase === 'crack' ? 0 : clamp(Math.abs(sqV) * 1.6, 0, 0.75), 260 + Math.min(260, Math.abs(sqV) * 500));
 
-      // 脆響：密度跟著裂開的速度
+      // Crunch: density follows the cracking rate
       if (crackE > 0) {
         const n = Math.min(10, Math.floor(crackE * 1.4 + Math.random()));
         if (n > 0) crackle(n, dt, 0.9);
@@ -1156,7 +1156,7 @@ export default {
       if (S.layerDirty && performance.now() - lastBuild > 40) buildLayer();
       for (const m of S.marks) m.t = Math.min(1, m.t + dt / 0.18);
 
-      // 殼片：重力、落盤彈一下、躺平
+      // Shell pieces: gravity, a bounce on the plate, then lying flat
       for (const p of pieces) {
         if (p.rest) {
           p.vx *= Math.exp(-dt * 9);
@@ -1200,10 +1200,10 @@ export default {
           c.y = Math.min(c.fy, c.y + c.vy * dt);
         }
       }
-      // 內餡：留在表面的慢慢往下流、拖出一條；噴出來的掉到盤子上攤開
+      // Filling: what stays on the surface slowly runs down and leaves a trail; what sprays out lands on the plate and spreads
       for (const d of drips) {
         if (d.sp <= 0) continue;
-        // 越流越慢，流到底就停；流出身體外就滴下去
+        // Slows down as it runs and stops at the end of its length; past the body's edge it drips down
         const sp = d.sp * clamp(1 - d.gone / d.len, 0.15, 1);
         d.y += sp * dt;
         d.x += Math.sin(d.y * 0.04 + d.r) * 5 * dt;
@@ -1244,7 +1244,7 @@ export default {
       }
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawOoze = () => {
       if (!ooze.length && !drips.length) return;
@@ -1314,7 +1314,7 @@ export default {
       const T = S.tex;
       const F = S.F;
       ctx.drawImage(T.coreC, T.ox, T.oy, T.tw, T.th);
-      // 殼掉了的地方內餡鼓出來
+      // Filling bulges out where the shell has fallen off
       const bulge = S.phase === 'crack' ? 0.05 * P * Math.min(1, S.gone * 3) : 0;
       if (bulge > 0.002) {
         ctx.save();
@@ -1326,7 +1326,7 @@ export default {
         ctx.restore();
       }
       ctx.drawImage(T.layerC, T.ox, T.oy, T.tw, T.th);
-      // 裂紋
+      // Cracks
       if (S.gone < 1) {
         ctx.save();
         ctx.clip(T.path, 'evenodd');
@@ -1364,7 +1364,7 @@ export default {
         ctx.restore();
       }
       F.deco?.(ctx, R);
-      // 揉的時候手指壓出的凹痕
+      // Dent left by the finger while squeezing
       const q = hold?.q ?? S.lastQ;
       if (dentA > 0.01 && q) {
         S.lastQ = q;

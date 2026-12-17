@@ -1,25 +1,25 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand } from '../kit.js';
 
-// 泡泡紙：一顆一顆按破，也可以按住一路滑過去。全部破掉就完成。
+// Bubble wrap: pop the bubbles one at a time, or hold and drag across them. Done when every bubble is popped.
 
-const TOP = 76; // 讓出右上、左上角的按鈕
+const TOP = 76; // Leave room for the buttons in the top-left and top-right corners
 
 export default {
   id: 'bubble-wrap',
-  label: '泡泡紙',
+  label: 'Bubble wrap',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="14" cy="15" r="7.5"/><circle cx="34" cy="15" r="7.5"/><circle cx="24" cy="33" r="7.5"/><path d="M10.5 13.5a4 4 0 0 1 3-3M30.5 13.5a4 4 0 0 1 3-3"/><path d="M19 34l2.5-2.5 2 2 3-3" opacity=".6"/></svg>`,
 
   mount(stage, api) {
     const v = makeCanvas(stage);
     const { ctx } = v;
 
-    // 依第一次的畫面大小決定行列，之後尺寸改變只重新排位置
+    // Set rows and columns from the first screen size; later resizes only reposition the bubbles
     const aw0 = v.w - 32;
     const ah0 = v.h - TOP - 28;
     const d0 = clamp(Math.min(aw0, ah0) / 5.5, 48, 82);
     const cols = clamp(Math.floor(aw0 / d0), 3, 8);
     let rows = clamp(Math.floor(ah0 / (d0 * 0.87)), 3, 9);
-    while (cols * rows > 48) rows--; // 一張大約 30–48 顆，不要戳太久
+    while (cols * rows > 48) rows--; // About 30–48 bubbles per sheet, so popping doesn't take too long
 
     const bubbles = Array.from({ length: cols * rows }, (_, i) => ({
       c: i % cols,
@@ -27,8 +27,8 @@ export default {
       x: 0,
       y: 0,
       popped: false,
-      t: 1, // 破掉動畫進度 0→1
-      // 消氣後的不規則輪廓與凹陷方向
+      t: 1, // Pop animation progress 0→1
+      // Irregular outline and dent direction after the bubble deflates
       wobble: Array.from({ length: 9 }, () => rand(0.84, 1.02)),
       dent: { x: rand(-0.3, 0.3), y: rand(0, 0.35) },
     }));
@@ -148,7 +148,7 @@ export default {
       const n = b.wobble.length;
       ctx.globalAlpha = alpha;
 
-      // 消氣的塑膠：不規則的扁圓輪廓
+      // Deflated plastic: an irregular, flattened round outline
       ctx.beginPath();
       for (let i = 0; i <= n; i++) {
         const k = i % n;
@@ -172,7 +172,7 @@ export default {
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // 凹陷的那一側略暗
+      // The dented side is slightly darker
       const s = ctx.createRadialGradient(b.x + b.dent.x * r, b.y + b.dent.y * r, 0, b.x + b.dent.x * r, b.y + b.dent.y * r, r * 0.8);
       s.addColorStop(0, 'rgba(0,0,0,0.16)');
       s.addColorStop(1, 'rgba(0,0,0,0)');
@@ -182,7 +182,7 @@ export default {
     };
 
     const drawBurst = (b) => {
-      // 破掉瞬間往外擴散的一圈
+      // A ring that spreads outward at the moment of popping
       const k = b.t;
       ctx.beginPath();
       ctx.arc(b.x, b.y, radius * lerp(0.9, 1.6, k), 0, Math.PI * 2);

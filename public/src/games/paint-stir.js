@@ -1,18 +1,18 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion } from '../kit.js';
 
-// 攪拌顏料：在油漆罐裡畫圈攪拌，顏料捲成大理石紋，最後融合成一個新顏色。
+// Stirring paint: stir in circles inside a paint can; the paint swirls into marbled streaks and finally blends into a new color.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const GOAL = 0.035; // 顏色變異數降到初始的這個比例就算拌勻
+const GOAL = 0.035; // The paint counts as mixed once color variance drops to this fraction of its starting value
 
-// 底色（大片）、主色、點綴色。混合後都是柔和的顏色
+// Base color (large area), main color, accent color. Each set blends into a soft color
 const COMBOS = [
-  [[242, 238, 228], [192, 84, 60], [218, 164, 66]], // 杏桃
-  [[240, 237, 229], [38, 108, 112], [214, 160, 64]], // 鼠尾草
-  [[243, 238, 230], [140, 56, 74], [44, 58, 94]], // 灰玫瑰
-  [[238, 234, 222], [206, 150, 42], [40, 108, 112]], // 奶油黃
-  [[241, 236, 226], [62, 92, 134], [196, 98, 66]], // 霧藍
+  [[242, 238, 228], [192, 84, 60], [218, 164, 66]], // apricot
+  [[240, 237, 229], [38, 108, 112], [214, 160, 64]], // sage
+  [[243, 238, 230], [140, 56, 74], [44, 58, 94]], // dusty rose
+  [[238, 234, 222], [206, 150, 42], [40, 108, 112]], // butter yellow
+  [[241, 236, 226], [62, 92, 134], [196, 98, 66]], // misty blue
 ];
 
 function safeBottom(stage) {
@@ -29,7 +29,7 @@ const css = (c, a = 1, k = 1) => `rgba(${c[0] * k | 0},${c[1] * k | 0},${c[2] * 
 
 export default {
   id: 'paint-stir',
-  label: '攪拌顏料',
+  label: 'Stirring paint',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="21" cy="27" r="16"/><path d="M21 27a2.5 2.5 0 0 1 5 0a5 5 0 0 1-10 0a7.5 7.5 0 0 1 15 0" opacity=".6"/><path d="M25 23L41 7"/></svg>`,
 
   mount(stage, api) {
@@ -41,12 +41,12 @@ export default {
     paint.style.borderRadius = '50%';
     paint.style.pointerEvents = 'none';
     stage.append(paint);
-    const can = makeCanvas(stage); // 罐子、陰影、固定反光，只在版面改變時重畫
-    const v = makeCanvas(stage); // 攪拌棒與收尾反光，也負責接收指標
+    const can = makeCanvas(stage); // Can, shadows, and fixed reflections; redrawn only when the layout changes
+    const v = makeCanvas(stage); // Stir stick and the final reflection; also receives pointer events
     const { ctx } = v;
 
     let canR = 0;
-    let pr = 0; // 顏料面半徑（px）
+    let pr = 0; // paint surface radius (px)
     let cx = 0;
     let cy = 0;
     let cell = 1;
@@ -60,7 +60,7 @@ export default {
     };
     measure();
 
-    /* ---------- 顏色場 ---------- */
+    /* ---------- Color field ---------- */
     const N = clamp(Math.round(pr / 2) * 2, 120, 176);
     const C = (N - 1) / 2;
     const RG = N / 2 - 2;
@@ -68,12 +68,12 @@ export default {
     let R = new Float32Array(NN);
     let G = new Float32Array(NN);
     let B = new Float32Array(NN);
-    let H = new Float32Array(NN); // 表面高低，用來打光
+    let H = new Float32Array(NN); // surface height, used for lighting
     let R2 = new Float32Array(NN);
     let G2 = new Float32Array(NN);
     let B2 = new Float32Array(NN);
     let H2 = new Float32Array(NN);
-    const S = new Float32Array(NN); // 每格這一步被帶動的距離
+    const S = new Float32Array(NN); // distance each cell moved this step
     const mask = new Uint8Array(NN);
     const inside = [];
     const ghost = [];
@@ -97,7 +97,7 @@ export default {
     const GS = Int32Array.from(ghostSrc);
     const DRAW = Int32Array.from([...inside, ...ghost]);
 
-    // 倒進去的兩坨顏料，邊緣微微起伏、中間隆起
+    // Two poured blobs of paint, with slightly wavy edges and raised middles
     const a0 = rand(0, TAU);
     const a1 = a0 + Math.PI + rand(-0.7, 0.7);
     const blobs = [
@@ -156,9 +156,9 @@ export default {
       return [vv / IN.length, mr, mg, mb];
     };
     const [V0, ...M0] = stats();
-    let mix = 0; // 0→1 的混合進度
+    let mix = 0; // mixing progress, 0→1
 
-    // 攪拌棒尖端（格座標）、目標、速度；整罐顏料的旋轉角速度
+    // Stick tip (grid coords), target, and velocity; angular velocity of the paint in the whole can
     let sx = C + RG * 0.42;
     let sy = C + RG * 0.3;
     let tx = sx;
@@ -166,7 +166,7 @@ export default {
     let ux = 0;
     let uy = 0;
     let om = 0;
-    let work = 0; // 累積攪了幾圈
+    let work = 0; // total turns stirred
 
     const sig1 = N * 0.065;
     const k1 = 1 / (2 * sig1 * sig1);
@@ -175,7 +175,7 @@ export default {
     const cut = (3 * sig2) ** 2;
     const lim = RG - 0.6;
 
-    // 單調三次內插：比雙線性少很多數值擴散，大理石紋才會俐落
+    // Monotonic cubic interpolation: much less numerical diffusion than bilinear, which keeps the marbling crisp
     const cubic = (F, o, a0, a1, a2, a3, b0, b1, b2, b3) => {
       const r0 = F[o] * a0 + F[o + 1] * a1 + F[o + 2] * a2 + F[o + 3] * a3;
       const r1 = F[o + N] * a0 + F[o + N + 1] * a1 + F[o + N + 2] * a2 + F[o + N + 3] * a3;
@@ -188,7 +188,7 @@ export default {
       return v < lo ? lo : v > hi ? hi : v;
     };
 
-    // 流速場：整罐的差速旋轉 + 攪拌棒附近的偶極流。結果寫進 VX、VY
+    // Velocity field: differential rotation of the whole can + a dipole flow near the stick. Writes the result to VX and VY
     let VX = 0;
     let VY = 0;
     const vel = (x, y) => {
@@ -202,7 +202,7 @@ export default {
       const ey = y - sy;
       const e2 = ex * ex + ey * ey;
       if (e2 < cut) {
-        // 由流函數 ψ = g·(u×d) 取旋度：棒子附近跟著走、兩側回流，不可壓縮
+        // Take the curl of the stream function ψ = g·(u×d): paint near the stick moves with it, flows back on both sides, and stays incompressible
         const g1 = Math.exp(-e2 * k1);
         const g2 = 0.5 * Math.exp(-e2 * k2);
         const cr = ux * ey - uy * ex;
@@ -212,7 +212,7 @@ export default {
       }
     };
 
-    // semi-Lagrangian 平流（RK2 回溯）+ 依流速的輕微擴散
+    // semi-Lagrangian advection (RK2 backtrace) + slight diffusion based on flow speed
     const step = (dt) => {
       const lim2 = lim * lim;
       for (let n = 0; n < IN.length; n++) {
@@ -254,7 +254,7 @@ export default {
         S[idx] = Math.sqrt(VX * VX + VY * VY) * dt;
       }
       fillGhosts(R2, G2, B2, H2);
-      // 細到看不見的攪動：攪得越久、越快，顏色整體往平均色靠，大理石紋慢慢淡掉
+      // Mixing too fine to see: the longer and faster you stir, the closer all colors move to the average, and the marbling slowly fades
       const act = clamp(Math.hypot(ux, uy) / (3 * RG), 0, 1.3);
       const tail = 1 + 2 * clamp((mix - 0.7) / 0.3, 0, 1);
       const a = dt * act * (0.015 + 0.07 * clamp((work - 2) / 8, 0, 1)) * tail;
@@ -272,7 +272,7 @@ export default {
         B[idx] = b + (M0[2] - b) * a;
         H[idx] = (H2[idx] + dh * ((H2[idx - 1] + H2[idx + 1] + H2[idx - N] + H2[idx + N]) * 0.25 - H2[idx])) * decay;
       }
-      // 攪拌棒劃過留下凹槽，兩側微微隆起
+      // The stick leaves a groove with slightly raised sides
       const sp = Math.hypot(ux, uy);
       if (sp > 1) {
         const amt = Math.min(1, sp / (N * 0.8)) * dt * 5;
@@ -291,7 +291,7 @@ export default {
       fillGhosts(R, G, B, H);
     };
 
-    /* ---------- 畫面 ---------- */
+    /* ---------- Rendering ---------- */
     paint.width = paint.height = N;
     const pctx = paint.getContext('2d');
     const img = pctx.createImageData(N, N);
@@ -299,7 +299,7 @@ export default {
     const render = () => {
       for (let n = 0; n < DRAW.length; n++) {
         const idx = DRAW[n];
-        // 燈在左上：往右下升高的面朝向燈
+        // The light is at the upper left: surfaces rising toward the lower right face it
         const lit = (H[idx + 1] - H[idx - 1] + H[idx + N] - H[idx - N]) * 1.5;
         const sh = 1 + clamp(lit, -0.5, 0.5) * 0.45;
         const sp = lit > 0.1 ? Math.min(90, (lit - 0.1) * (lit - 0.1) * 420) : 0;
@@ -312,7 +312,7 @@ export default {
       pctx.putImageData(img, 0, 0);
     };
 
-    // 罐子：外緣、溝槽、內壁、滴下來的顏料、陰影與燈光
+    // Can: rim, groove, inner wall, paint drips, shadows, and lighting
     const drawCan = () => {
       const g = can.ctx;
       can.clear();
@@ -326,7 +326,7 @@ export default {
         a.forEach((c, i) => s.addColorStop(i / (a.length - 1), c));
         return s;
       };
-      // 桌上的影子
+      // Shadow on the table
       g.save();
       g.beginPath();
       g.rect(0, 0, can.w, can.h);
@@ -338,7 +338,7 @@ export default {
       g.fillStyle = sd;
       g.fillRect(0, 0, can.w, can.h);
       g.restore();
-      // 罐口金屬
+      // Metal rim of the can
       ring(pr * 1.06, canR);
       g.fillStyle = diag(['#bdb5a8', '#8f887d', '#615b53', '#47433d']);
       g.fill();
@@ -354,7 +354,7 @@ export default {
         g.arc(cx, cy, r, 0, TAU);
         g.stroke();
       }
-      // 內壁：左上背光、右下受光
+      // Inner wall: upper left in shadow, lower right lit
       ring(pr, pr * 1.06);
       g.fillStyle = diag(['#26221e', '#3a352f', '#6f685d', '#8a8276']);
       g.fill();
@@ -363,7 +363,7 @@ export default {
       g.beginPath();
       g.arc(cx, cy, pr * 1.012, 0, TAU);
       g.stroke();
-      // 顏料面上：內壁的陰影與燈的倒影
+      // On the paint surface: the inner wall's shadow and the light's reflection
       g.save();
       g.beginPath();
       g.arc(cx, cy, pr + 0.5, 0, TAU);
@@ -405,7 +405,7 @@ export default {
       }
     };
 
-    /* ---------- 攪拌棒 ---------- */
+    /* ---------- Stir stick ---------- */
     let coat = [...base];
     let lean = { x: 0, y: 0 };
     const stickShape = (tip, end, w0, w1) => {
@@ -434,7 +434,7 @@ export default {
       const end = { x: tip.x + dirx * L + lean.x, y: tip.y + diry * L + lean.y };
       const w0 = pr * 0.045;
       const w1 = w0 * 1.5;
-      // 記下畫到的範圍，下一幀只清這塊
+      // Record the drawn area so the next frame clears only this region
       const pad = w1 * 4;
       drawn = {
         x: Math.min(tip.x, end.x) - pad,
@@ -443,12 +443,12 @@ export default {
         h: Math.abs(end.y - tip.y) + pad * 2 + w0 * 4,
       };
       ctx.globalAlpha = alpha;
-      // 影子
+      // Shadow
       const off = { x: w0 * 1.1, y: w0 * 1.6 };
       stickShape({ x: tip.x + off.x * 0.3, y: tip.y + off.y * 0.3 }, { x: end.x + off.x * 1.5, y: end.y + off.y * 1.5 }, w0, w1 * 1.05);
       ctx.fillStyle = 'rgba(8,5,2,0.24)';
       ctx.fill();
-      // 木棒
+      // Wooden stick
       const s = stickShape(tip, end, w0, w1);
       const wood = ctx.createLinearGradient(tip.x + s.nx * w1, tip.y + s.ny * w1, tip.x - s.nx * w1, tip.y - s.ny * w1);
       wood.addColorStop(0, '#e0c296');
@@ -466,7 +466,7 @@ export default {
         ctx.lineTo(end.x + s.nx * w1 * k, end.y + s.ny * w1 * k);
         ctx.stroke();
       }
-      // 沾到顏料的那一截
+      // The paint-coated section
       const cl = s.l * 0.36;
       const cxp = tip.x + s.dx * cl;
       const cyp = tip.y + s.dy * cl;
@@ -482,7 +482,7 @@ export default {
       shade.addColorStop(1, 'rgba(0,0,0,0.25)');
       ctx.fillStyle = shade;
       ctx.fillRect(Math.min(tip.x, end.x) - w1 * 3, Math.min(tip.y, end.y) - w1 * 3, Math.abs(end.x - tip.x) + w1 * 6, Math.abs(end.y - tip.y) + w1 * 6);
-      // 濕亮的高光
+      // Wet highlight
       ctx.strokeStyle = 'rgba(255,252,244,0.55)';
       ctx.lineWidth = Math.max(1.2, w0 * 0.28);
       ctx.lineCap = 'round';
@@ -491,7 +491,7 @@ export default {
       ctx.lineTo(cxp + s.nx * w1 * 0.4 - s.dx * w0, cyp + s.ny * w1 * 0.4 - s.dy * w0);
       ctx.stroke();
       ctx.restore();
-      // 棒子插進顏料的地方：顏料包住棒子，邊緣一道細高光
+      // Where the stick enters the paint: paint wraps around it, with a thin highlight at the edge
       if (out < 1) {
         ctx.fillStyle = css(coat);
         ctx.beginPath();
@@ -506,7 +506,7 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    // 拌勻後出現的一圈環形倒影
+    // Ring-shaped reflection that appears once the paint is mixed
     const drawRing = (a) => {
       ctx.save();
       ctx.beginPath();
@@ -524,7 +524,7 @@ export default {
       ctx.globalAlpha = a * 0.55;
       ctx.lineWidth = Math.max(1.5, pr * 0.018);
       ctx.stroke();
-      // 顏料貼著罐壁的一圈亮邊，右下最亮
+      // Bright rim where the paint meets the can wall, brightest at the lower right
       const rim = ctx.createLinearGradient(cx - pr, cy - pr, cx + pr, cy + pr);
       rim.addColorStop(0, 'rgba(255,248,236,0.08)');
       rim.addColorStop(1, 'rgba(255,248,236,0.6)');
@@ -538,18 +538,18 @@ export default {
       ctx.globalAlpha = 1;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let pid = null;
     let hiss = null;
     let dirty = true;
-    let drawn = null; // 上一幀攪拌棒的範圍
+    let drawn = null; // stick bounds from the last frame
     let idle = 0;
     let frame = 0;
     let plopT = 0;
     let quad = 0;
     let finishing = false;
     let fin = 0;
-    let target = null; // 拌勻後的顏色
+    let target = null; // final mixed color
     let doneTimer = 0;
 
     layout();
@@ -619,13 +619,13 @@ export default {
         om *= Math.exp(-dt * 0.8);
       }
       const spd = Math.hypot(ux, uy) * cell; // px/s
-      // 棒子上端往移動方向傾一點
+      // Tilt the top of the stick slightly toward the direction of motion
       const lk = 1 - Math.exp(-dt * 8);
       const ln = Math.min(1, (canR * 0.18) / Math.max(1, spd * 0.12));
       lean.x = lerp(lean.x, ux * cell * 0.12 * ln, lk);
       lean.y = lerp(lean.y, uy * cell * 0.12 * ln, lk);
 
-      // 聲音與手感
+      // Sound and feel
       hiss?.set(held ? clamp(spd / (pr * 4), 0, 1) * 0.8 : 0, 420 + clamp(spd / (pr * 5), 0, 1) * 380);
       plopT -= dt;
       if (held && spd > pr * 1.6 && plopT <= 0) {
@@ -666,7 +666,7 @@ export default {
           mix = clamp(1 - vv / V0, 0, 1);
           if (vv < V0 * GOAL) finish(mr, mg, mb);
         }
-        // 棒子沾到的顏色跟著附近的顏料變
+        // The paint on the stick changes color to match the nearby paint
         const ci = clamp(Math.round(sy), 1, N - 2) * N + clamp(Math.round(sx), 1, N - 2);
         const ck = 1 - Math.exp(-dt * 3);
         coat = [lerp(coat[0], R[ci], ck), lerp(coat[1], G[ci], ck), lerp(coat[2], B[ci], ck)];

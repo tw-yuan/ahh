@@ -1,18 +1,18 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, seeded, shuffle, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 拆螺絲：彩色壓克力板用螺絲層層鎖在板子上。點沒被壓住的螺絲，它逆時針轉出來彈走；
-// 板子剩一顆螺絲就掛著晃，一顆都不剩就掉下去。全部板子掉光就完成。
-// 物理全部在「格點座標」裡算（1 = 一格），畫的時候用一個仿射矩陣轉到螢幕；橫向時整塊板子轉 90 度。
+// Unscrewing: colored acrylic plates are screwed onto a board in layers. Tap a screw that nothing covers, and it turns out counterclockwise and pops off;
+// a plate with one screw left hangs and swings, and a plate with none left falls. The game ends when every plate has fallen.
+// All physics runs in grid coordinates (1 = one cell); drawing maps them to the screen with an affine matrix. In landscape the whole board turns 90 degrees.
 
 const TOP = 76;
 const BOTTOM = 24;
-const GC = 5; // 直向時的格點欄數（列數依螢幕比例 7 或 8）
+const GC = 5; // Grid columns in portrait (rows are 7 or 8, depending on the screen ratio)
 const MARGIN = 0.9;
-const R = 0.42; // 板子半寬（格）
-const HR = 0.24; // 螺絲頭半徑
+const R = 0.42; // Plate half-width (cells)
+const HR = 0.24; // Screw head radius
 const HOLE = 0.17;
-const TURN = 0.46; // 轉出來要多久
-const GRAV = 30; // 格/秒²
+const TURN = 0.46; // Time to turn a screw out
+const GRAV = 30; // cells/s²
 const TAU = Math.PI * 2;
 
 const COLORS = [
@@ -26,7 +26,7 @@ const COLORS = [
   [214, 132, 170],
 ];
 
-// 板子造型（以孔位表示，外形 = 孔位凸包向外長 R）
+// Plate shapes, given as hole positions (outline = convex hull of the holes, grown outward by R)
 const BIG = [
   [[0, 0], [2, 0], [2, 2], [0, 2]],
   [[0, 0], [2, 0], [0, 2]],
@@ -53,7 +53,7 @@ const rot = (p, a) => {
   return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
 };
 
-// 凸包（monotone chain），回傳依角度遞增排序（螢幕上順時針）
+// Convex hull (monotone chain); returns points sorted by increasing angle (clockwise on screen)
 function hull(pts) {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (p.length < 3) return p;
@@ -75,7 +75,7 @@ function hull(pts) {
   return h.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
 }
 
-// 點到凸包的距離（在內部為 0）
+// Distance from a point to the convex hull (0 inside)
 function distHull(q, H) {
   if (H.length === 1) return Math.hypot(q[0] - H[0][0], q[1] - H[0][1]);
   let inside = H.length >= 3;
@@ -138,7 +138,7 @@ function makeLevel(rng, GR) {
   return out;
 }
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 const live = [];
@@ -146,7 +146,7 @@ const ac = () => {
   const a = audioContext();
   return a.state === 'running' ? a : null;
 };
-// 同時發聲上限，避免狂點時糊成一團
+// Cap on simultaneous voices, so rapid tapping does not blur into noise
 const voice = (a, dur) => {
   const now = a.currentTime;
   while (live.length && live[0] < now) live.shift();
@@ -193,7 +193,7 @@ const osc = (a, t, type, f0, f1, peak, attack, decay) => {
 };
 
 const snd = {
-  // 棘輪：高通雜訊短脈衝，越轉越密
+  // Ratchet: short bursts of high-pass noise that get denser as the screw turns
   ratchet(dur) {
     const a = ac();
     if (!a || !voice(a, dur)) return;
@@ -206,7 +206,7 @@ const snd = {
       t += lerp(0.07, 0.021, k ** 0.8) * rand(0.85, 1.12);
     }
   },
-  // 彈走：短短的往上滑音
+  // Pop off: a short upward glide
   pop() {
     const a = ac();
     if (!a || !voice(a, 0.12)) return;
@@ -215,7 +215,7 @@ const snd = {
     osc(a, t, 'triangle', 2400, 3000, 0.03, 0.002, 0.04);
     noiseHit(a, t, 'highpass', 5000, 0.7, 0.14, 0.012);
   },
-  // 板子落地：幾個不諧和泛音 + 低通雜訊撞擊
+  // Plate landing: a few inharmonic partials + a low-pass noise thud
   drop(size = 1) {
     const a = ac();
     if (!a || !voice(a, 0.5)) return;
@@ -227,7 +227,7 @@ const snd = {
     noiseHit(a, t, 'lowpass', 650, 0.8, 0.55, 0.07);
     osc(a, t, 'sine', 95, 48, 0.4, 0.003, 0.12);
   },
-  // 被壓住：悶悶的一下
+  // Blocked: a dull thud
   blocked() {
     const a = ac();
     if (!a || !voice(a, 0.08)) return;
@@ -235,7 +235,7 @@ const snd = {
     osc(a, t, 'sine', 330, 250, 0.22, 0.002, 0.06);
     noiseHit(a, t, 'bandpass', 1300, 2, 0.18, 0.02);
   },
-  // 敲壓克力
+  // Knock on acrylic
   knock() {
     const a = ac();
     if (!a || !voice(a, 0.08)) return;
@@ -248,7 +248,7 @@ const snd = {
 
 export default {
   id: 'unscrew',
-  label: '拆螺絲',
+  label: 'Unscrewing',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 34.5l21-21a6.4 6.4 0 0 1 9 9l-21 21a6.4 6.4 0 0 1-9-9z" opacity=".45"/><circle cx="14" cy="39" r="4"/><path d="M12 39h4M14 37v4" opacity=".7"/><circle cx="35" cy="13" r="4"/><path d="M33.6 11.6l2.8 2.8M36.4 11.6l-2.8 2.8" opacity=".7"/><path d="M40 4.5l2.5-2M43 9l3-.5" opacity=".6"/></svg>`,
 
   mount(stage, api) {
@@ -256,7 +256,7 @@ export default {
     const { ctx } = v;
     const rng = seeded((Math.random() * 2 ** 31) | 0);
     const colors = shuffle(COLORS);
-    // 很長的螢幕多一列，板子也多一塊
+    // Very tall screens get an extra row and an extra plate
     const sw = v.w - 24;
     const sh = v.h - TOP - BOTTOM;
     const GR = Math.max(sw, sh) / Math.min(sw, sh) > 1.9 ? 8 : 7;
@@ -317,7 +317,7 @@ export default {
     const toBoard = (X, Y) => vecB(X - M.e, Y - M.f);
     const setT = () => ctx.setTransform(v.dpr * M.a, v.dpr * M.b, v.dpr * M.c, v.dpr * M.d, v.dpr * M.e, v.dpr * M.f);
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const bottom = BOTTOM + safeInsets().bottom;
@@ -344,7 +344,7 @@ export default {
       dirty = true;
     };
 
-    // 木頭洞洞板，版面改變時才重畫
+    // Wooden pegboard; redrawn only when the layout changes
     const renderBoard = () => {
       const c = document.createElement('canvas');
       c.width = Math.ceil(v.w * v.dpr);
@@ -364,7 +364,7 @@ export default {
       g.fillStyle = '#9c8466';
       g.fill();
       g.restore();
-      // 木紋
+      // Wood grain
       g.save();
       g.beginPath();
       g.roundRect(x0, y0, w, h, 0.4);
@@ -385,7 +385,7 @@ export default {
         g.strokeStyle = r2() < 0.5 ? 'rgba(80,56,34,0.16)' : 'rgba(255,236,206,0.07)';
         g.stroke();
       }
-      // 檯燈光
+      // Desk lamp light
       const [lx, ly] = toBoard(v.w / 2, TOP);
       const lamp = g.createRadialGradient(lx, ly, 0, lx, ly, Math.max(w, h) * 0.9);
       lamp.addColorStop(0, 'rgba(255,232,196,0.12)');
@@ -393,13 +393,13 @@ export default {
       g.fillStyle = lamp;
       g.fillRect(x0, y0, w, h);
       g.restore();
-      // 邊緣倒角
+      // Beveled edge
       g.beginPath();
       g.roundRect(x0 + 0.02, y0 + 0.02, w - 0.04, h - 0.04, 0.38);
       g.strokeStyle = 'rgba(255,240,214,0.22)';
       g.lineWidth = 0.03;
       g.stroke();
-      // 格點孔
+      // Grid holes
       for (let cx = 0; cx < GC; cx++) {
         for (let cy = 0; cy < GR; cy++) {
           g.beginPath();
@@ -416,7 +416,7 @@ export default {
       boardImg = c;
     };
 
-    /* ---------- 規則 ---------- */
+    /* ---------- Rules ---------- */
 
     const updateHull = (P) => {
       P.hullW = P.hullL.map((l) => {
@@ -516,7 +516,7 @@ export default {
             dirty = true;
             return;
           }
-          // 被上面的板子壓住：螺絲抖一下，上面那塊也輕輕晃
+          // Covered by a plate above: the screw shakes, and the plate on top wobbles slightly
           best.shake = 0.35;
           top.jig = 0.3;
           snd.blocked();
@@ -535,7 +535,7 @@ export default {
           snd.knock();
           api.haptic(3);
         } else if (P.state === 'free') {
-          // 半空中拍一下
+          // Swat a falling plate in midair
           P.vel[1] -= 2;
           P.w += rand(-3, 3);
           snd.knock();
@@ -551,7 +551,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const rgba = (c, a, k = 1) => `rgba(${Math.min(255, c[0] * k) | 0},${Math.min(255, c[1] * k) | 0},${Math.min(255, c[2] * k) | 0},${a})`;
 
@@ -578,7 +578,7 @@ export default {
       let jig = 0;
       if (P.jig > 0 && !reducedMotion) jig = Math.sin(P.jig * 55) * 0.035 * (P.jig / 0.3);
       if (jig) H = H.map((p) => [p[0] + jig * LV[1], p[1] - jig * LV[0]]);
-      // 影子（兩層，邊緣柔一點）
+      // Shadow (two layers for a softer edge)
       ctx.beginPath();
       outline(H, SV[0] * 1.3, SV[1] * 1.3);
       ctx.fillStyle = 'rgba(20,12,6,0.12)';
@@ -588,7 +588,7 @@ export default {
       ctx.fillStyle = 'rgba(20,12,6,0.18)';
       ctx.fill();
 
-      // 本體：外形挖掉孔
+      // Body: the outline with the holes cut out
       ctx.beginPath();
       outline(H);
       for (let i = 0; i < P.local.length; i++) {
@@ -606,7 +606,7 @@ export default {
       sg.addColorStop(1, 'rgba(0,0,0,0.08)');
       ctx.fillStyle = sg;
       ctx.fill('evenodd');
-      // 壓克力邊：比面更亮、更飽和
+      // Acrylic edge: brighter and more saturated than the face
       ctx.lineJoin = 'round';
       ctx.strokeStyle = rgba(P.color, 0.5, 1.15);
       ctx.lineWidth = 0.1;
@@ -646,7 +646,7 @@ export default {
       ctx.strokeStyle = 'rgba(40,34,28,0.55)';
       ctx.lineWidth = 0.018;
       ctx.stroke();
-      // 十字槽
+      // Cross slot
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(Sc.rot);
@@ -672,7 +672,7 @@ export default {
       ctx.restore();
     };
 
-    // 彈走的螺絲用側面畫（帽 + 螺紋），螢幕座標
+    // Popped screws are drawn from the side (head + thread), in screen coordinates
     const drawFlying = (f) => {
       const hr = HR * S * 1.15;
       ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
@@ -728,7 +728,7 @@ export default {
       for (const f of flying) drawFlying(f);
     };
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
     const step = (dt) => {
       for (const P of plates) {
@@ -769,7 +769,7 @@ export default {
         }
         if (Sc.state === 'turning') {
           Sc.t = Math.min(1, Sc.t + dt / TURN);
-          // 先慢後快地逆時針轉三圈
+          // Turn three times counterclockwise, slowly at first, then faster
           Sc.rot -= dt * lerp(10, 30, Sc.t);
           anim = true;
           if (Sc.t >= 1) pop(Sc);

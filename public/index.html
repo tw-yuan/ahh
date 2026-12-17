@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d1b19">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="隨機的 ASMR 舒壓小遊戲">
+  <meta name="description" content="Random ad-free ASMR mini games with no text">
   <title>ahh</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
@@ -15,22 +15,22 @@
   <main id="stage"></main>
 
   <nav class="dock">
-    <button class="icon" id="open-list" type="button" aria-label="玩過的遊戲" aria-haspopup="dialog">
+    <button class="icon" id="open-list" type="button" aria-label="Played games" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>
     </button>
-    <button class="icon" id="skip" type="button" aria-label="下一個">
+    <button class="icon" id="skip" type="button" aria-label="Next game">
       <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
     </button>
   </nav>
 
-  <dialog id="list" closedby="any" aria-label="玩過的遊戲">
+  <dialog id="list" closedby="any" aria-label="Played games">
     <div class="sheet">
       <div class="grid" id="played"></div>
       <div class="sheet-foot">
-        <button class="icon" id="sound" type="button" aria-label="聲音" aria-pressed="true">
+        <button class="icon" id="sound" type="button" aria-label="Sound" aria-pressed="true">
           <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
         </button>
-        <button class="icon" id="close-list" type="button" aria-label="關閉">
+        <button class="icon" id="close-list" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>

@@ -1,16 +1,16 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 風鈴：一排吊管（金屬或竹子，每次隨機），手指劃過讓它們擺盪、互相碰撞，每次碰撞都響。
-// 音高限定五聲音階，加法合成（泛音比 1 / 2.76 / 5.4 / 8.93）。每根都響過後，一陣風吹過收尾。
+// Wind chimes: a row of hanging tubes (metal or bamboo, chosen at random each time). Swipe to make them swing and hit each other; every collision rings.
+// Pitches stay within a pentatonic scale, using additive synthesis (partial ratios 1 / 2.76 / 5.4 / 8.93). After every tube has rung, a gust of wind blows through to finish.
 
 const TOP = 76;
 const BOTTOM = 24;
 const TAU = Math.PI * 2;
 const RATIOS = [1, 2.76, 5.4, 8.93];
-// C 大調五聲音階，從低到高
+// C major pentatonic scale, low to high
 const NOTES = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let NB = null;
 const live = [];
@@ -29,7 +29,7 @@ const noiseBuf = (a) => {
   if (!NB || NB.sampleRate !== a.sampleRate) {
     NB = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
     const d = NB.getChannelData(0);
-    // 粉紅雜訊（Paul Kellet 簡化版），風聲和敲擊瞬態都用得上
+    // Pink noise (simplified Paul Kellet version), used for both wind and strike transients
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
@@ -44,7 +44,7 @@ const noiseBuf = (a) => {
   return NB;
 };
 
-// 一次敲擊：每個泛音一個 sine，各自指數衰減（時間常數 tau）
+// One strike: one sine per partial, each decaying exponentially (time constant tau)
 function strike(f0, mat, vel) {
   const a = ac();
   if (!a || !voice(a)) return;
@@ -69,7 +69,7 @@ function strike(f0, mat, vel) {
     o.start(t);
     o.stop(t + tau * 5 + 0.05);
   });
-  // 敲擊瞬態：金屬亮、竹子篤
+  // Strike transient: bright for metal, a dull knock for bamboo
   const s = a.createBufferSource();
   s.buffer = noiseBuf(a);
   const fl = a.createBiquadFilter();
@@ -85,7 +85,7 @@ function strike(f0, mat, vel) {
   s.stop(t + 0.06);
 }
 
-// 一陣風：粉紅雜訊經過低通 + 帶通，音量起伏
+// A gust of wind: pink noise through a low-pass + band-pass, with rising and falling volume
 function gust(dur) {
   const a = ac();
   if (!a) return;
@@ -111,7 +111,7 @@ function gust(dur) {
 
 export default {
   id: 'wind-chimes',
-  label: '風鈴',
+  label: 'Wind chimes',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h32"/><path d="M13 8v6M21 8v4M29 8v6M37 8v8" opacity=".5"/><rect x="10.5" y="14" width="5" height="26" rx="2.5"/><rect x="18.5" y="12" width="5" height="22" rx="2.5"/><rect x="26.5" y="14" width="5" height="18" rx="2.5"/><rect x="34.5" y="16" width="5" height="13" rx="2.5"/></svg>`,
 
   mount(stage, api) {
@@ -131,8 +131,8 @@ export default {
       wid: 0,
       img: null,
       rung: false,
-      lit: 0, // 剛響過的亮度
-      dim: 1, // 還沒響過的時候暗一點
+      lit: 0, // brightness right after ringing
+      dim: 1, // a bit dimmer before it has rung
       cool: 0,
       hitAt: 0,
     }));
@@ -140,7 +140,7 @@ export default {
     let barY = 0;
     let barX0 = 0;
     let barX1 = 0;
-    let s = 30; // 吊線長
+    let s = 30; // string length
     let g = 3000;
     let removeHint = null;
     let last = null;
@@ -153,7 +153,7 @@ export default {
     let dirty = true;
     const leaves = [];
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const bottom = BOTTOM + safeInsets().bottom;
@@ -169,7 +169,7 @@ export default {
       barX1 = cx + (sp * (n - 1)) / 2 + sp * 0.55;
       tubes.forEach((t, i) => {
         t.x = cx + (i - (n - 1) / 2) * sp;
-        // 管長和頻率平方根成反比
+        // Tube length is inversely proportional to the square root of frequency
         t.len = Lmax * Math.sqrt(notes[0] / notes[i]);
         t.wid = wid;
         t.img = renderTube(t);
@@ -180,7 +180,7 @@ export default {
       dirty = true;
     };
 
-    // 單根管子（未旋轉），版面改變時才畫
+    // A single tube (unrotated), drawn only when the layout changes
     const renderTube = (t) => {
       const pad = 4;
       const W = t.wid + pad * 2;
@@ -212,7 +212,7 @@ export default {
       q.beginPath();
       if (mat === 'metal') q.roundRect(-w / 2, 0, w, L, Math.min(3, w / 4));
       else {
-        // 竹子底部斜切
+        // Angled cut at the bamboo bottom
         q.moveTo(-w / 2, 2);
         q.lineTo(w / 2, 2);
         q.lineTo(w / 2, L - w * 0.5);
@@ -222,7 +222,7 @@ export default {
       q.fillStyle = cyl;
       q.fill();
       if (mat === 'metal') {
-        // 拉絲紋
+        // Brushed-metal lines
         q.save();
         q.clip();
         q.globalAlpha = 0.035;
@@ -232,13 +232,13 @@ export default {
           q.fillRect(x0, y, w * (0.5 + Math.random() * 0.5), 0.8);
         }
         q.restore();
-        // 上下端的管口
+        // Tube openings at the top and bottom
         q.beginPath();
         q.ellipse(0, 1.5, w / 2 - 0.5, Math.max(1.5, w * 0.1), 0, 0, TAU);
         q.fillStyle = '#2b2824';
         q.fill();
       } else {
-        // 竹節
+        // Bamboo nodes
         const nodes = Math.max(1, Math.round(L / (w * 4.2)));
         for (let k = 0; k <= nodes; k++) {
           const y = k === 0 ? 4 : (k / (nodes + 0.4)) * L + w * 0.3;
@@ -259,7 +259,7 @@ export default {
         q.fillStyle = '#3a301c';
         q.fill();
       }
-      // 影子用的剪影
+      // Silhouette for the shadow
       const sh = document.createElement('canvas');
       sh.width = c.width;
       sh.height = c.height;
@@ -271,7 +271,7 @@ export default {
       return { c, sh, W, H, pad };
     };
 
-    // 吊架：木橫桿 + 往上的掛繩
+    // Hanger: wooden crossbar + a cord going up
     const renderFrame = () => {
       const c = document.createElement('canvas');
       c.width = Math.ceil(v.w * v.dpr);
@@ -333,7 +333,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 物理與發聲 ---------- */
+    /* ---------- Physics and sound ---------- */
 
     const inertia = (t) => {
       const d = s + t.len / 2;
@@ -371,7 +371,7 @@ export default {
         if (gap >= 0) continue;
         const iA = 1 / (mass(A) * inertia(A));
         const iB = 1 / (mass(B) * inertia(B));
-        // 分開
+        // Separate
         const pen = -gap;
         A.th -= (pen * (iA / (iA + iB))) / y;
         B.th += (pen * (iB / (iA + iB))) / y;
@@ -390,7 +390,7 @@ export default {
       }
     };
 
-    // 手指（或滑鼠）劃過管子
+    // Finger (or mouse) swiping across the tubes
     const brush = (a, b) => {
       const vx = (b.x - a.x) / Math.max(b.dt, 0.008);
       for (const t of tubes) {
@@ -425,7 +425,7 @@ export default {
         last = { x: p.x, y: p.y, at: performance.now() };
         const hit = tubeAt(p);
         if (hit) {
-          // 點一下：敲響並往另一邊推
+          // Tap: strike it and push it the other way
           hit.t.w += (hit.side * 1.6 * (s + hit.t.len * 0.6)) / Math.max(hit.yy, 1) * 0.5;
           ring(hit.t, 0.55);
           removeHint?.();
@@ -445,7 +445,7 @@ export default {
     const onLeave = () => (last = null);
     v.canvas.addEventListener('pointerleave', onLeave);
 
-    /* ---------- 收尾的一陣風 ---------- */
+    /* ---------- Final gust of wind ---------- */
 
     const startWind = () => {
       wind = 0;
@@ -466,14 +466,14 @@ export default {
       }
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawTube = (t) => {
       const { c, W, H, pad } = t.img;
       ctx.save();
       ctx.translate(t.x, barY);
       ctx.rotate(-t.th);
-      // 吊線
+      // Strings
       ctx.beginPath();
       ctx.moveTo(0, 4);
       ctx.lineTo(0, s + 3);
@@ -482,7 +482,7 @@ export default {
       ctx.stroke();
       ctx.translate(0, s);
       ctx.drawImage(c, -W / 2, -pad, W, H);
-      // 還沒響過：暗一點；剛響過：亮一下
+      // Not yet rung: a bit dimmer; just rung: a brief brightening
       if (t.dim > 0.01) {
         ctx.globalAlpha = 0.3 * t.dim;
         ctx.drawImage(t.img.sh, -W / 2, -pad, W, H);
@@ -528,10 +528,10 @@ export default {
       ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
       ctx.drawImage(frameImg, 0, 0);
       ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-      // 牆上的影子先畫
+      // Draw the wall shadows first
       for (const t of tubes) drawShadow(t);
       for (const t of tubes) drawTube(t);
-      // 風的線條
+      // Wind lines
       if (wind >= 0 && !reducedMotion) {
         const k = clamp(wind / 1.4, 0, 1);
         ctx.strokeStyle = `rgba(239,232,220,${0.12 * Math.sin(k * Math.PI)})`;
@@ -549,7 +549,7 @@ export default {
       for (const l of leaves) drawLeaf(l);
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt) => {
       const steps = 3;
@@ -558,7 +558,7 @@ export default {
       for (let k = 0; k < steps; k++) {
         let force = 0;
         if (wind >= 0) {
-          // 風力：先推一大把，再留一點餘波
+          // Wind force: a big push first, then a little lingering sway
           const tw = wind + k * h;
           force = tw < 1.2 ? Math.sin((tw / 1.2) * Math.PI) * 0.09 : 0;
         }
@@ -566,7 +566,7 @@ export default {
           const d = s + t.len / 2;
           const I = inertia(t);
           let acc = (-g * d * Math.sin(t.th)) / I - damp * t.w;
-          // 每根受風不一樣（擾流），才會互相碰撞
+          // Each tube gets different wind (turbulence), so they collide with each other
           if (force) acc += (force * g * d * (0.75 + 0.6 * Math.sin(t.i * 2.3 + wind * 7))) / I;
           t.w += acc * h;
           t.th += t.w * h;
@@ -580,7 +580,7 @@ export default {
       }
       let idle = wind < 0 || wind > 4;
       for (const t of tubes) if (Math.abs(t.w) > 0.002 || Math.abs(t.th) > 0.0005 || t.lit > 0 || (t.rung && t.dim > 0)) idle = false;
-      // 每根都響過：停半秒再起風
+      // Every tube has rung: wait half a second, then start the wind
       if (rungCount === n && wind < 0 && performance.now() - ringAt > 450) startWind();
       if (wind >= 0) {
         wind += dt;

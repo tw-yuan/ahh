@@ -1,14 +1,14 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, shuffle, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 磁力球：桌上散著十幾顆小磁球。拖一顆會拖著吸在一起的整串，靠近別顆就「啪」地吸上。
-// 每顆最多吸兩個鄰居（只會接在串的兩端），所以最後一定連成一條；全連起來就自動首尾相接成圓環。
+// Magnetic balls: a dozen or so small magnetic balls lie scattered on a desk. Dragging one drags the whole chain stuck to it, and it snaps onto any ball it gets close to.
+// Each ball holds at most two neighbors (new balls attach only at a chain's ends), so they always end up in one line; once all are connected, the ends join into a ring automatically.
 
 const TOP = 76;
 const BOTTOM = 24;
 const COUNT = 16;
 const TAU = Math.PI * 2;
 
-// 金屬色：亮、中、暗
+// Metal colors: light, mid, dark
 const METALS = {
   silver: ['#e4e0d8', '#7b776f', '#24221f'],
   gun: ['#b4b3b8', '#4a494f', '#131315'],
@@ -46,7 +46,7 @@ function makeVoices() {
     setTimeout(() => voices--, ms);
   };
   return {
-    // 吸上：3kHz 以上的高通雜訊 5ms + 80Hz 低頻悶擊 20ms
+    // Snap: 5 ms of high-pass noise above 3 kHz + a 20 ms dull thump at 80 Hz
     snap(gain = 1) {
       const ac = ctx();
       if (!ac) return;
@@ -66,14 +66,14 @@ function makeVoices() {
       o.connect(env(ac, t, 0.7 * gain, 0.02, 0.001));
       o.start(t);
       o.stop(t + 0.04);
-      // 一點點金屬殘響
+      // A little metallic reverb
       const p = ac.createOscillator();
       p.frequency.value = rand(2600, 3000);
       p.connect(env(ac, t, 0.05 * gain, 0.03));
       p.start(t);
       p.stop(t + 0.05);
     },
-    // 珠子互碰、滾動的細小喀噠
+    // Small clicks from balls bumping and rolling
     clack(gain = 0.5) {
       const ac = ctx();
       if (!ac || gain < 0.02) return;
@@ -99,7 +99,7 @@ function makeVoices() {
 
 export default {
   id: 'magnet-balls',
-  label: '磁力球',
+  label: 'Magnetic balls',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="15" opacity=".25"/><circle cx="24" cy="9" r="4.5"/><circle cx="35.5" cy="15" r="4.5"/><circle cx="38" cy="28" r="4.5"/><circle cx="12.5" cy="15" r="4.5"/><circle cx="10" cy="28" r="4.5" opacity=".6"/><circle cx="17" cy="40" r="4.5" opacity=".4"/></svg>`,
 
   mount(stage, api) {
@@ -124,7 +124,7 @@ export default {
     let dirty = true;
     let now = 0;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const area = () => {
       const pad = 14;
@@ -148,7 +148,7 @@ export default {
       }
     };
 
-    // 轉向後空間被壓扁：把還沒吸上的珠子推開，免得自己吸成一團
+    // Rotation squeezes the space: push apart the unattached balls so they do not clump together by themselves
     const spread = () => {
       const md = r * 5;
       for (let it = 0; it < 40; it++) {
@@ -179,7 +179,7 @@ export default {
       r = clamp(Math.min(aw, ah) * 0.055, 11, 25);
       if (!balls.length) scatter();
       else {
-        // 轉向：等比例搬到新範圍
+        // Rotation: move balls proportionally into the new area
         const k = r / oldR;
         for (const b of balls) {
           b.x = A.x0 + ((b.x - old.x0) / (old.x1 - old.x0)) * aw;
@@ -208,7 +208,7 @@ export default {
       const [c, g] = offscreen(v.w, v.h);
       g.fillStyle = '#1d1b19';
       g.fillRect(0, 0, v.w, v.h);
-      // 桌墊：深色皮革，邊上一圈車縫線
+      // Desk mat: dark leather with a stitched border
       const m = 10;
       g.beginPath();
       g.roundRect(m, TOP - 10, v.w - m * 2, v.h - TOP + 10 - m, 18);
@@ -224,12 +224,12 @@ export default {
       g.lineWidth = 1;
       g.stroke();
       g.setLineDash([]);
-      // 皮革顆粒
+      // Leather grain
       for (let i = 0; i < (v.w * v.h) / 90; i++) {
         g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,240,220,0.025)';
         g.fillRect(rand(m, v.w - m), rand(TOP - 10, v.h - m), 1, 1);
       }
-      // 桌燈
+      // Desk lamp
       const lx = v.w * 0.45;
       const ly = TOP + (v.h - TOP) * 0.35;
       const lamp = g.createRadialGradient(lx, ly, 0, lx, ly, Math.max(v.w, v.h) * 0.7);
@@ -258,7 +258,7 @@ export default {
         base.addColorStop(1, mid);
         g.fillStyle = base;
         g.fillRect(-r, -r, r * 2, r * 2);
-        // 鏡面映著桌墊：清楚的暗帶與一道亮邊
+        // The mirror finish reflects the desk mat: a clear dark band and a bright edge
         g.beginPath();
         g.ellipse(r * 0.15, r * 0.95, r * 1.35, r * 0.78, -0.2, 0, TAU);
         g.fillStyle = 'rgba(8,6,5,0.5)';
@@ -268,14 +268,14 @@ export default {
         g.strokeStyle = 'rgba(255,248,236,0.16)';
         g.lineWidth = Math.max(0.6, r * 0.05);
         g.stroke();
-        // 右下的反光
+        // Reflected light at the bottom right
         const rim = g.createRadialGradient(r * 0.5, r * 0.55, 0, r * 0.5, r * 0.55, r * 0.6);
         rim.addColorStop(0, 'rgba(255,236,210,0.22)');
         rim.addColorStop(1, 'rgba(255,236,210,0)');
         g.fillStyle = rim;
         g.fillRect(-r, -r, r * 2, r * 2);
         g.restore();
-        // 燈的亮點
+        // Lamp highlight
         g.beginPath();
         g.ellipse(-r * 0.36, -r * 0.4, r * 0.2, r * 0.13, -0.7, 0, TAU);
         g.fillStyle = 'rgba(255,253,246,0.92)';
@@ -320,7 +320,7 @@ export default {
     showHint();
     const offHint = v.onResize(() => removeHint && showHint());
 
-    /* ---------- 物理（位置式動力學） ---------- */
+    /* ---------- Physics (position-based dynamics) ---------- */
 
     const bonded = (i, j) => balls[i].bonds.includes(j);
 
@@ -372,13 +372,13 @@ export default {
     };
 
     const step = (dt) => {
-      if (dt < 1e-4) return; // 同一個時間戳的兩格：速度會除以 0
+      if (dt < 1e-4) return; // Two frames with the same timestamp would divide velocity by 0
       const S = 3;
       const h = dt / S;
       const ATT = r * 2.6;
       const fric = Math.exp(-h * 2.6);
       for (let s = 0; s < S; s++) {
-        // 磁力：只有還有空位（不到兩個鄰居）、又不同串的珠子會互相吸
+        // Magnetism: only balls with a free slot (fewer than two neighbors) in different chains attract each other
         for (let i = 0; i < COUNT; i++) {
           const a = balls[i];
           if (a.bonds.length >= 2) continue;
@@ -410,7 +410,7 @@ export default {
                 if (phase !== 'play' || a.bonds.length >= 2) break;
               }
             } else if (gap < r * 0.45 && !a.held) {
-              slide = b; // 碰到串的中段：沿著串滑向最近的一端
+              slide = b; // Touching the middle of a chain: slide along it to the nearest end
             }
           }
           if (slide) {
@@ -447,7 +447,7 @@ export default {
         for (let it = 0; it < 6; it++) {
           for (let i = 0; i < COUNT; i++) {
             const a = balls[i];
-            // 鍊：相鄰兩顆保持剛好相切
+            // Chain: keep adjacent balls exactly touching
             for (const j of a.bonds) {
               if (j < i) continue;
               const b = balls[j];
@@ -463,7 +463,7 @@ export default {
               b.px -= dx * c * wb;
               b.py -= dy * c * wb;
             }
-            // 磁珠串不喜歡折太尖
+            // Keep chains from bending too sharply
             if (a.bonds.length === 2) {
               const p = balls[a.bonds[0]];
               const q = balls[a.bonds[1]];
@@ -483,7 +483,7 @@ export default {
                 }
               }
             }
-            // 互撞：吸不上的（有一邊已經滿了）留一條細縫，看得出沒黏在一起
+            // Collisions: balls that cannot bond (one side is already full) keep a thin gap, which shows they are not stuck together
             for (let j = i + 1; j < COUNT; j++) {
               if (bonded(i, j)) continue;
               const b = balls[j];
@@ -507,7 +507,7 @@ export default {
               b.py -= dy * c * wb;
             }
           }
-          // 桌墊邊緣
+          // Desk mat edges
           for (const b of balls) {
             if (b.held) continue;
             b.px = clamp(b.px, A.x0 + r, A.x1 - r);
@@ -517,7 +517,7 @@ export default {
         for (const b of balls) {
           let vx = (b.px - b.x) / h;
           let vy = (b.py - b.y) / h;
-          // 撞到邊緣：輕輕彈回並喀一聲
+          // Hitting an edge: bounce back gently with a click
           if (!b.held && ((b.px <= A.x0 + r && b.vx < -60) || (b.px >= A.x1 - r && b.vx > 60))) {
             vx = -b.vx * 0.35;
             clackAt(Math.min(0.5, Math.abs(b.vx) / 1500));
@@ -534,7 +534,7 @@ export default {
           b.y = b.py;
         }
       }
-      // 串在動：相鄰兩顆的接點滾來滾去，累積到一定角度就喀一下
+      // Moving chain: the contact point between adjacent balls rolls back and forth and clicks each time it turns past a set angle
       for (let i = 0; i < COUNT; i++) {
         const a = balls[i];
         for (const j of a.bonds) {
@@ -557,12 +557,12 @@ export default {
     };
     const rollAng = new Map();
 
-    /* ---------- 完成：首尾相接成環 ---------- */
+    /* ---------- Finish: join the ends into a ring ---------- */
 
     const placeRing = () => {
       const n = COUNT;
       const R = r / Math.sin(Math.PI / n);
-      // 環收在畫面正中央
+      // Place the ring at the center of the screen
       let cx = v.w / 2;
       let cy = v.h / 2;
       cx = clamp(cx, A.x0 + R + r * 1.5, A.x1 - R - r * 1.5);
@@ -570,7 +570,7 @@ export default {
       if (A.x1 - A.x0 < 2 * R + 3 * r) cx = (A.x0 + A.x1) / 2;
       if (A.y1 - A.y0 < 2 * R + 3 * r) cy = (A.y0 + A.y1) / 2;
       const ord = ring.order;
-      // 方向與起始角取最省力的那組
+      // Pick the direction and starting angle that need the least movement
       let cross = 0;
       for (let k = 0; k < n; k++) {
         const a = balls[ord[k]];
@@ -600,7 +600,7 @@ export default {
       phase = 'ring';
       for (const h of holds.values()) balls[h.i].held = false;
       holds.clear();
-      // 從其中一端走到另一端
+      // Walk from one end to the other
       let start = balls.findIndex((b) => b.bonds.length < 2);
       if (start < 0) start = 0;
       const order = [start];
@@ -644,7 +644,7 @@ export default {
       if (ring.closed) ring.glow = Math.min(1, ring.glow + dt / 0.5);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Input ---------- */
 
     const pick = (p) => {
       let best = -1;
@@ -664,7 +664,7 @@ export default {
         if (phase !== 'play') return;
         const i = pick(p);
         if (i < 0) {
-          // 點到空桌墊：附近的珠子被震得滾開一點
+          // Tap on the empty mat: the jolt rolls nearby balls away a little
           for (const b of balls) {
             const dx = b.x - p.x;
             const dy = b.y - p.y;
@@ -683,7 +683,7 @@ export default {
         removeHint = null;
         balls[i].held = true;
         const b = balls[i];
-        // 抓住的點跟球心的差慢慢收掉，球不會一下跳到手指下
+        // The offset between the grab point and the ball center shrinks gradually, so the ball does not jump under the finger
         holds.set(p.id, { i, x: b.x, y: b.y, ox: (b.x - p.x) * 0.5, oy: (b.y - p.y) * 0.5, sx: p.x, sy: p.y, t0: performance.now(), moved: false });
         snd.clack(0.25);
         api.haptic(5);
@@ -702,7 +702,7 @@ export default {
         const b = balls[hd.i];
         b.held = false;
         if (!hd.moved && performance.now() - hd.t0 < 300) {
-          // 輕點：彈一下
+          // Tap: flick the ball
           const a = rand(0, TAU);
           b.vx += Math.cos(a) * r * 9;
           b.vy += Math.sin(a) * r * 9;
@@ -711,14 +711,14 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const draw = () => {
       ctx.drawImage(desk, 0, 0, v.w, v.h);
       const S = r * 2 + 4;
       const ss = shadow.S;
 
-      // 完成時，環的光暈
+      // Glow around the ring at the end
       if (ring && ring.glow > 0 && !reducedMotion) {
         const g = ring.glow;
         const rg = ctx.createRadialGradient(ring.cx, ring.cy, ring.R - r * 1.8, ring.cx, ring.cy, ring.R + r * 2.6);

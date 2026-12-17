@@ -1,13 +1,13 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, shuffle, audioContext, audioOut } from '../kit.js';
 
-// 撕紙膠帶：畫板上交錯貼著幾條遮蔽膠帶，油漆已經上好。抓住膠帶一端往回拉，
-// 膠帶沿折線翻起（背面朝上），底下露出白紙與俐落的色塊邊線；拉過一半會一口氣撕到底飛走。
-// 每條膠帶預先畫一張「拉直」的貼圖（上面有它位置的油漆），翻起的部分切成小段用仿射變換貼上去。
+// Masking tape: strips of masking tape crisscross a painted board. Grab one end of a strip and pull it back;
+// the tape folds back along a crease (back side up), revealing white paper and crisp paint edges. Past the halfway point it rips off in one go and flies away.
+// Each strip gets a pre-drawn "straightened" texture (with the paint at its position); the lifted part is cut into short segments and mapped on with affine transforms.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
-const ZIP = 0.4; // 撕過這個比例就一口氣撕完
-const NS = 16; // 翻起部分切幾段
+const ZIP = 0.4; // Past this fraction, the rest rips off in one go
+const NS = 16; // Number of segments in the lifted part
 const TAPE = [226, 212, 178];
 const TAPE_CSS = `rgb(${TAPE})`;
 
@@ -21,7 +21,7 @@ const PALETTES = [
 
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
-// 在單位正方形裡切出 n 條交錯的直線（端點都在邊上）
+// Cuts n crisscrossing lines inside the unit square (endpoints on the edges)
 function genLines(n) {
   const clipLine = (cx, cy, dx, dy) => {
     let t0 = -Infinity;
@@ -43,7 +43,7 @@ function genLines(n) {
       const th = th0 + ((i + rand(-0.25, 0.25)) * Math.PI) / n;
       out.push(clipLine(0.5 + rand(-0.3, 0.3), 0.5 + rand(-0.3, 0.3), Math.cos(th), Math.sin(th)));
     }
-    // 交點要散開一點，不要全部擠在同一點變成放射狀
+    // Spread out the intersections so they don't all meet at one point and form a starburst
     const xs = [];
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
@@ -76,7 +76,7 @@ function genLines(n) {
   return best;
 }
 
-/* ---------- 聲音小工具 ---------- */
+/* ---------- Sound helpers ---------- */
 
 let nbuf = null;
 let voices = 0;
@@ -116,7 +116,7 @@ const powerAmp = () => {
 
 export default {
   id: 'tape-reveal',
-  label: '撕紙膠帶',
+  label: 'Masking tape',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="36" height="30" rx="3" opacity=".45"/><path d="M6 31L30 9M6 39.5L39 9" opacity=".45"/><path d="M15 24.5l9.5-8.7M20.5 30.5l9-8.3"/><path d="M24.5 15.8c5-2 9 1 5 6.4"/></svg>`,
 
   mount(stage, api) {
@@ -133,7 +133,7 @@ export default {
     let paper = null;
     let paint = null;
     let tapes = [];
-    let active = null; // 手上抓著的膠帶
+    let active = null; // The strip currently being held
     let grabOff = { x: 0, y: 0 };
     let lastP = null;
     let lastT = 0;
@@ -154,12 +154,12 @@ export default {
       return [c, g];
     };
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const ins = safeInsets();
       const bottom = 16 + ins.bottom;
-      const m = clamp(Math.min(v.w, v.h) * 0.08, 26, 48); // 留給膠帶尾巴貼在桌上
+      const m = clamp(Math.min(v.w, v.h) * 0.08, 26, 48); // Room for the tape ends to stick to the table
       const ax = m;
       const ay = TOP + m * 0.6;
       const aw = v.w - m * 2;
@@ -209,7 +209,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    // 每塊區域上色：在每條膠帶中線的哪一側決定是哪一塊；邊界有一點刷痕抖動，反正藏在膠帶下
+    // Paint each region: which side of each tape's center line a point falls on decides its region; the borders get a little brush-stroke jitter, which stays hidden under the tape anyway
     const renderPaint = () => {
       const q = Math.min(v.dpr, Math.sqrt(1.3e6 / (board.w * board.h)));
       const W = Math.ceil(board.w * q);
@@ -284,7 +284,7 @@ export default {
           let r = e.col[0];
           let gg = e.col[1];
           let b = e.col[2];
-          // 兩色交界做一點反鋸齒
+          // Light anti-aliasing where two colors meet
           const aa = Math.abs(md) * q;
           if (aa < 0.8) {
             const o2 = colorOf.get(bits ^ (1 << mi)) || assign(bits ^ (1 << mi));
@@ -326,7 +326,7 @@ export default {
 
     const renderBase = () => {
       const [c, g] = off(v.w, v.h);
-      // 深色木頭桌面
+      // Dark wood tabletop
       g.fillStyle = '#29221c';
       g.fillRect(0, 0, v.w, v.h);
       g.strokeStyle = 'rgba(255,225,190,0.035)';
@@ -342,7 +342,7 @@ export default {
       lamp.addColorStop(1, 'rgba(0,0,0,0.3)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, v.w, v.h);
-      // 畫板：影子、側邊、上好油漆的面
+      // Board: shadow, sides, and the painted face
       const { x, y, w, h } = board;
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.5)';
@@ -363,7 +363,7 @@ export default {
       base = c;
     };
 
-    // 膠帶兩端撕過的鋸齒邊
+    // Torn, jagged edges at both ends of a strip
     const tornPath = (g, L, w, seed) => {
       const z = (k) => 1.2 + 1.6 * Math.abs(Math.sin(k * 2.7 + seed));
       g.beginPath();
@@ -377,7 +377,7 @@ export default {
 
     const renderTapeTex = (T) => {
       const seed = seeds[T.i][2];
-      // 正面：膠帶底色 + 它所在位置的油漆（被後貼的膠帶蓋住的地方沒有油漆）
+      // Front: tape base color plus the paint at its position (no paint where tape applied later covers it)
       const [c, g] = off(T.L, tw);
       g.fillStyle = TAPE_CSS;
       g.fillRect(0, 0, T.L, tw);
@@ -399,15 +399,15 @@ export default {
         g.fill();
       }
       g.restore();
-      // 油漆刷在膠帶上比較不吃色，微微反光；皺紋紙的細紋透出來
+      // Tape holds paint less well, so it has a slight sheen; the fine texture of the crepe paper shows through
       g.fillStyle = 'rgba(255,250,240,0.07)';
       g.fillRect(0, 0, T.L, tw);
       for (let x = 0; x < T.L; x += rand(1.5, 4)) {
         g.fillStyle = Math.random() < 0.5 ? 'rgba(50,32,16,0.06)' : 'rgba(255,250,235,0.06)';
         g.fillRect(x, 0, rand(0.6, 1.2), tw);
       }
-      // 膠帶的厚度：一邊亮、一邊暗
-      const lit = T.n.y < 0; // n 朝上的那一側迎光
+      // Tape thickness: one edge light, one edge dark
+      const lit = T.n.y < 0; // The side that n points up toward faces the light
       g.fillStyle = 'rgba(30,20,10,0.4)';
       g.fillRect(0, lit ? tw - 1.3 : 0, T.L, 1.3);
       g.fillStyle = 'rgba(255,250,238,0.26)';
@@ -417,7 +417,7 @@ export default {
       tornPath(g, T.L, tw, seed);
       g.fill();
       T.tex = c;
-      // 背面：沒有油漆的黏膠面，微微反光
+      // Back: the adhesive side, with no paint and a slight sheen
       const [b, h] = off(T.L, tw);
       h.fillStyle = 'rgb(214,199,163)';
       h.fillRect(0, 0, T.L, tw);
@@ -438,13 +438,13 @@ export default {
       T.under = b;
     };
 
-    /* ---------- 幾何 ---------- */
+    /* ---------- Geometry ---------- */
 
     const at = (T, s) => ({ x: T.a.x + T.u.x * s, y: T.a.y + T.u.y * s });
     const creaseS = (T) => (T.dir > 0 ? T.d : T.L - T.d);
     const freeS = (T) => (T.dir > 0 ? 0 : T.L);
     const crease = (T) => at(T, creaseS(T));
-    // 放手後翻起的部分平平地折回膠帶上
+    // After release, the lifted part folds back flat onto the tape
     const restPoint = (T) => {
       const F = crease(T);
       const k = T.d * 0.92;
@@ -468,7 +468,7 @@ export default {
       ctx.closePath();
     };
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const flapGeom = (T, F, P, len) => {
       const fx = P.x - F.x;
@@ -493,7 +493,7 @@ export default {
           wx = -wx;
           wy = -wy;
         }
-        // 折線處寬度方向一定和膠帶一樣，往外慢慢轉
+        // At the crease, the width direction always matches the tape, then turns gradually farther out
         const b = clamp(t / 0.4, 0, 1);
         wx = lerp(T.n.x, wx, b);
         wy = lerp(T.n.y, wy, b);
@@ -508,7 +508,7 @@ export default {
       const h = tw / 2;
       const sc = creaseS(T);
       const sf = freeS(T);
-      // 掀起來的影子
+      // Shadow under the lifted part
       ctx.save();
       ctx.globalAlpha = alpha * 0.22;
       ctx.beginPath();
@@ -555,7 +555,7 @@ export default {
         ctx.drawImage(img, lo * dpr, 0, (hi - lo) * dpr, img.height, lo, 0, hi - lo, tw);
         ctx.restore();
       }
-      // 折痕的亮線
+      // Bright line along the crease
       const p = pts[0];
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -572,7 +572,7 @@ export default {
       v.clear();
       ctx.drawImage(base, 0, 0, v.w, v.h);
       const { x, y, w, h } = board;
-      // 先畫所有撕開的白線，再畫還貼著的膠帶（還貼著的會蓋住交叉處）
+      // Draw all the exposed white lines first, then the tape still stuck down (it covers the crossings)
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y, w, h);
@@ -593,7 +593,7 @@ export default {
         bandPath(T, s0, s1);
         ctx.clip();
         ctx.drawImage(paper, x, y, w, h);
-        // 油漆邊緣在紙上的一點點影子
+        // A faint shadow of the paint edge on the paper
         const p0 = at(T, s0);
         const p1 = at(T, s1);
         ctx.beginPath();
@@ -608,7 +608,7 @@ export default {
       }
       ctx.restore();
 
-      // 還貼著的膠帶
+      // Tape still stuck down
       for (const T of tapes) {
         if (T.state === 'fly' || T.state === 'gone') continue;
         const [s0, s1] = stuckRange(T);
@@ -621,7 +621,7 @@ export default {
         ctx.drawImage(T.tex, 0, 0, T.L, tw);
         ctx.restore();
       }
-      // 翻起來的部分與飛走的膠帶
+      // Lifted parts and flying tape
       for (const T of tapes) {
         if ((T.state === 'peel' || T.state === 'zip') && T.d > 0.5 && T.P) drawFlap(T, crease(T), T.P, 1);
         if (T.state === 'fly') drawFlap(T, T.fly.F, T.fly.P, 1 - ease.outCubic(Math.min(1, T.fly.t / 0.45)));
@@ -644,7 +644,7 @@ export default {
       }
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const showHint = () => {
       removeHint?.();
@@ -697,7 +697,7 @@ export default {
     };
 
     const pick = (p) => {
-      // 1) 已經翻起來的那一段
+      // 1) A section that is already lifted
       for (const T of tapes) {
         if (T.state !== 'peel' || !T.P) continue;
         const F = crease(T);
@@ -707,7 +707,7 @@ export default {
         const t = clamp(((p.x - F.x) * dx + (p.y - F.y) * dy) / l2, 0, 1);
         if (Math.hypot(p.x - (F.x + dx * t), p.y - (F.y + dy * t)) < tw * 0.5 + 16) return T;
       }
-      // 2) 指下最上層還貼著的膠帶
+      // 2) The topmost stuck-down tape under the finger
       for (let i = tapes.length - 1; i >= 0; i--) {
         const T = tapes[i];
         if (T.state !== 'stuck' && T.state !== 'peel') continue;
@@ -715,7 +715,7 @@ export default {
         const [s0, s1] = stuckRange(T);
         if (Math.abs(t) < tw / 2 + 10 && s > s0 - 8 && s < s1 + 8) return T;
       }
-      // 3) 最近的一條
+      // 3) The nearest strip
       let best = null;
       let bd = Infinity;
       for (const T of tapes) {
@@ -772,10 +772,10 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const crackle = (T, dt) => {
-      // 撕開的劈啪聲：撕多少就有多少個極短的帶通雜訊脈衝
+      // Crackle of peeling: the more tape peeled, the more very short band-pass noise pulses
       const n = Math.min(8, Math.floor(T.acc * 0.24));
       if (n > 0) T.acc -= n / 0.24;
       for (let i = 0; i < n; i++) {
@@ -794,7 +794,7 @@ export default {
           T.d = Math.min(T.L, T.d + T.zipV * dt);
           T.acc += T.zipV * dt;
           if (active !== T) {
-            // 沒抓著就自己順著撕的方向飛出去
+            // If not held, it flies off on its own in the peeling direction
             const F = crease(T);
             const tgt = { x: F.x + T.u.x * T.dir * T.d * 0.5 + T.n.x * T.d * 0.25 * T.bulge, y: F.y + T.u.y * T.dir * T.d * 0.5 + T.n.y * T.d * 0.25 * T.bulge };
             T.P = T.P ? { x: lerp(T.P.x, tgt.x, 1 - Math.exp(-dt * 10)), y: lerp(T.P.y, tgt.y, 1 - Math.exp(-dt * 10)) } : tgt;
@@ -835,7 +835,7 @@ export default {
         crackle(T, dt);
         total += T.d;
       }
-      // 撕的速度帶動持續的撕裂聲
+      // Peeling speed drives a continuous ripping sound
       const rate = Math.max(0, total - lastD) / Math.max(dt, 1e-3);
       lastD = total;
       hiss?.set(rate > 5 ? 0.06 + 0.4 * Math.sqrt(clamp(rate / 1600, 0, 1)) : 0, 2000 + 1800 * clamp(rate / 1600, 0, 1));

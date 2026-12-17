@@ -1,8 +1,8 @@
 import { makeCanvas, loop, onPointer, clamp, rand, seeded, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 揉紙團：往中間拖（或兩指捏合、在紙上搓）把紙揉成一團，往外拉（或在紙團上搓開）再攤平，留下皺褶。三輪完成。
-// 紙是一張網格，每個頂點有 3D 位置：攤平時是帶皺褶的平面，揉起來時包到一顆越縮越小的球上，再加上皺摺位移。
-// 每個三角形依法向量打光（紙是漫射、錫箔是鏡面高光），依深度排序後畫出來。
+// Crumpling paper: drag toward the center (or pinch with two fingers, or rub the paper) to crumple it into a ball; pull outward (or rub the ball open) to flatten it again, leaving creases. Three rounds to finish.
+// The paper is a mesh with a 3D position per vertex: flat, it is a creased plane; crumpled, it wraps onto a shrinking sphere, plus crease offsets.
+// Each triangle is lit by its normal (diffuse for paper, specular highlights for foil), then drawn in depth order.
 
 const TOP = 76;
 const BOTTOM = 28;
@@ -17,7 +17,7 @@ const norm3 = (x, y, z) => {
 const LIGHT = norm3(-0.45, -0.6, 0.66);
 const HALF = norm3(LIGHT[0], LIGHT[1], LIGHT[2] + 1);
 
-// 平滑的值雜訊
+// Smooth value noise
 const hash = (s, x, y) => {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -37,10 +37,10 @@ const vnoise = (s, x, y) => {
   const d = hash(s, ix + 1, iy + 1);
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 };
-// 脊狀雜訊：在 0.5 等高線上形成尖銳的折痕
+// Ridged noise: forms sharp creases along the 0.5 contour
 const ridge = (s, x, y) => 1 - Math.abs(vnoise(s, x, y) * 2 - 1);
 
-/* ---------- 聲音：揉皺統計（大量小 click、少數大 click，冪律振幅） ---------- */
+/* ---------- Sound: crumpling statistics (many small clicks, few large ones, power-law amplitudes) ---------- */
 
 let NB = null;
 let voices = 0;
@@ -84,7 +84,7 @@ const logU = (a, b) => a * (b / a) ** Math.random();
 
 export default {
   id: 'crumple-paper',
-  label: '揉紙團',
+  label: 'Crumpling paper',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 13l9-4 10 3 5 9-2 10-8 7-10-1-7-8 1-10z"/><path d="M23 9l-2 10 9 4 6-2M21 19l-9 5 9 6 3 8M30 23l-6 7 8 5" opacity=".55"/></svg>`,
 
   mount(stage, api) {
@@ -100,7 +100,7 @@ export default {
     const N = NU * NV;
     const MARGIN_COL = 2;
 
-    /* ---------- 網格 ---------- */
+    /* ---------- Mesh ---------- */
 
     const ru = new Float32Array(N);
     const rv = new Float32Array(N);
@@ -113,7 +113,7 @@ export default {
         if (!foil && i === MARGIN_COL) u = 0.13;
         else if (inner) u += (rng() - 0.5) * 0.55 / (NU - 1);
         if (foil && inner) w += (rng() - 0.5) * 0.5 / (NV - 1);
-        // 錫箔下緣是鋸齒刀撕開的
+        // The foil's bottom edge is torn on a serrated cutter
         if (foil && j === NV - 1) w -= (i % 2) * 0.014;
         ru[k] = u;
         rv[k] = w;
@@ -142,8 +142,8 @@ export default {
     for (let i = NU - 2; i >= 0; i--) edge.push((NV - 1) * NU + i);
     for (let j = NV - 2; j > 0; j--) edge.push(j * NU);
 
-    const hz = new Float32Array(N); // 攤平時留下的皺褶高度（以紙寬為單位）
-    const hx = new Float32Array(N); // 攤平後回不去的平面位移
+    const hz = new Float32Array(N); // Crease height left after flattening (in paper widths)
+    const hx = new Float32Array(N); // In-plane offset that stays after flattening
     const hy = new Float32Array(N);
     const jt = new Float32Array(N);
     const jd = new Float32Array(N);
@@ -157,7 +157,7 @@ export default {
     const Y = new Float32Array(N);
     const Z = new Float32Array(N);
 
-    // 每一輪揉的方式都不一樣
+    // Each round crumples in a different way
     const genRound = (r) => {
       const sd = seed0 + r * 977;
       for (let k = 0; k < N; k++) {
@@ -170,7 +170,7 @@ export default {
         nz[k] = (ridge(sd + 7, u * 4.5, w * 4.5) - 0.55) * 1.3 + (ridge(sd + 8, u * 10, w * 10) - 0.55) * 0.7;
       }
     };
-    // 揉成團那一刻：這一輪的折痕永久留在紙上，越揉越細
+    // At the moment it becomes a ball, this round's creases stay on the paper for good, getting finer each round
     const commitCreases = (r) => {
       const sd = seed0 + r * 977 + 50;
       const amp = [0.034, 0.024, 0.019][r] ?? 0.015;
@@ -185,7 +185,7 @@ export default {
     };
     genRound(0);
 
-    /* ---------- 顏色 ---------- */
+    /* ---------- Colors ---------- */
 
     const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
     const stops = foil
@@ -201,7 +201,7 @@ export default {
       return `rgb(${c[0]},${c[1]},${c[2]})`;
     });
 
-    // 紙纖維 / 錫箔壓延紋
+    // Paper fibers / foil rolling marks
     const grainPat = (() => {
       const c = document.createElement('canvas');
       c.width = c.height = 128;
@@ -220,7 +220,7 @@ export default {
       return ctx.createPattern(c, 'repeat');
     })();
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     let Ws = 200;
     let Hs = 280;
@@ -256,7 +256,7 @@ export default {
       if (removeHint) showHint();
     };
 
-    /* ---------- 狀態 ---------- */
+    /* ---------- State ---------- */
 
     let s = 0;
     let sT = 0;
@@ -288,7 +288,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
 
     const ac = audioContext();
     const crackle = (t, E) => {
@@ -312,7 +312,7 @@ export default {
       for (let i = 0; i < n; i++) crackle(t0 + Math.random() ** 1.6 * spread, Math.min(1, powerLaw(min) * gain));
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const nearSheet = (p) => {
       let best = Infinity;
@@ -350,7 +350,7 @@ export default {
         if (dl < 0.01) return;
         q.moved += dl;
         if (ptrs.size >= 2) {
-          // 捏合：手指之間的距離變小就是揉，變大就是攤開
+          // Pinch: fingers moving closer crumples, moving apart flattens
           let dd = 0;
           for (const [id, o] of ptrs) {
             if (id === p.id) continue;
@@ -362,7 +362,7 @@ export default {
           const r1 = Math.hypot(p.x - C.x, p.y - C.y);
           const dr = r1 - r0;
           const tang = Math.sqrt(Math.max(0, dl * dl - dr * dr));
-          // 往中心揉、往外拉開；在紙上來回搓則推進目前這一步
+          // Move toward the center to crumple, outward to flatten; rubbing back and forth advances the current step
           sT += (-dr * 0.36 + tang * 0.08 * (phase === 'crumple' ? 1 : -1)) / Rref;
         }
         sT = clamp(sT, 0, 1);
@@ -387,7 +387,7 @@ export default {
       },
     });
 
-    /* ---------- 幾何與打光 ---------- */
+    /* ---------- Geometry and lighting ---------- */
 
     const compute = (dt) => {
       const e = s;
@@ -417,7 +417,7 @@ export default {
           y = R * sp * st + sp * st * n + ny[k] * amp * 0.6;
           z = -2 * R * sh * sh + cp * n + fz * (1 - e);
         }
-        // 被手指捏住的地方微微拱起
+        // The spot under the finger bulges slightly
         let wz = 0;
         if (held) for (const q of ptrs.values()) wz = Math.max(wz, q.w[k]);
         oz[k] += (wz * Rref * 0.1 - oz[k]) * Math.min(1, dt * 8);
@@ -471,7 +471,7 @@ export default {
       const e = s;
       v.clear();
 
-      // 影子：平放時貼著桌面，揉成團時變成球下的一團
+      // Shadow: flat against the table when the paper lies flat, a blob under the ball when crumpled
       for (const [ddx, ddy, a] of [[2, 3, 0.32], [6, 11, 0.13]]) {
         edgePath(ddx * (1 + e * 2), ddy * (1 + e * 2));
         ctx.fillStyle = `rgba(0,0,0,${a * (1 - e * 0.5)})`;
@@ -490,7 +490,7 @@ export default {
       ctx.fillStyle = ramp[Math.round(RAMP * 0.62)];
       ctx.fill();
 
-      // 同色的連續三角形合成一條路徑，減少接縫與繪製次數
+      // Merge consecutive same-color triangles into one path to reduce seams and draw calls
       let cur = -1;
       for (let i = 0; i < T; i++) {
         const t = order[i];
@@ -516,13 +516,13 @@ export default {
       ctx.globalAlpha = 1 - e * 0.6;
       ctx.fill();
       ctx.globalAlpha = 1;
-      // 檯燈在左上：離燈越遠越暗
+      // The desk lamp sits at top-left: farther from the lamp is darker
       ctx.fillStyle = lampGrad;
       ctx.fill();
 
       const la = (1 - e) ** 3;
       if (!foil && la > 0.02) {
-        // 橫線與左邊的紅色邊線，跟著紙一起變形
+        // Ruled lines and the red margin line on the left deform with the paper
         ctx.lineWidth = 1;
         ctx.strokeStyle = `rgba(96,128,160,${0.4 * la})`;
         ctx.beginPath();
@@ -551,7 +551,7 @@ export default {
       }
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     let pulseT = 1;
     const stopLoop = loop((dt) => {
@@ -606,7 +606,7 @@ export default {
       }
       if (ptrs.size) anim = true;
 
-      // 聲音：事件密度跟形變速率成正比
+      // Sound: event density scales with the deformation rate
       const def = Math.abs(s - sPrev) / Math.max(dt, 1e-3);
       const drive = def * 1.3 + (grabE / Math.max(dt, 1e-3)) * 0.22;
       grabE = 0;

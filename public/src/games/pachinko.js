@@ -1,20 +1,20 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, seeded, reducedMotion, audioContext, audioOut } from '../kit.js';
 
-// 彈珠台：拉右下角的彈簧桿放手（或點一下）射出彈珠，彈珠沿著頂上的弧滑過去，
-// 在釘陣裡叮叮噹噹掉進下面的格子，格子亮起來。五顆打完就完成。
-// 盤面用「盤面單位」：寬 100，高 H；畫的時候再乘上 s 換成 px。
+// Pinball board: pull and release the plunger at the bottom-right (or tap) to launch a ball; it rolls along the top arc,
+// clinks down through the pins into a slot below, and the slot lights up. The round ends after five balls.
+// The board uses board units: 100 wide, H tall; drawing multiplies by s to get px.
 
 const TOP = 76;
 const BOTTOM = 20;
 const BALLS = 5;
-const F = 4; // 木框厚度
-const LX = 89; // 發射道內牆
-const RB = 1.9; // 彈珠半徑
-const PR = 0.75; // 釘子半徑
-const SH = 13; // 格子深度
+const F = 4; // Wooden frame thickness
+const LX = 89; // Inner wall of the launch lane
+const RB = 1.9; // Ball radius
+const PR = 0.75; // Pin radius
+const SH = 13; // Slot depth
 const SLOTS = 5;
 const GRAV = 230;
-const PULL = 7; // 彈簧桿最多拉多長
+const PULL = 7; // Maximum plunger pull distance
 const TAU = Math.PI * 2;
 const PENTA = [0, 2, 4, 7, 9];
 const SLOT_COLORS = ['#a8c3a0', '#e6b17e', '#d98f86', '#8fb4c9', '#b39ac4'];
@@ -43,7 +43,7 @@ function makePing() {
   };
 }
 
-// 彈簧「啵嚶」：帶顫音往下滑的低音
+// Spring "boing": a low tone that slides down with vibrato
 function spring(gain) {
   const ac = audioContext();
   if (ac.state !== 'running') return;
@@ -69,7 +69,7 @@ function spring(gain) {
   lfo.stop(t + 0.35);
 }
 
-// 盤面：依長寬比排釘子
+// Board: lays out pins based on the aspect ratio
 function buildBoard(aspect) {
   const H = 100 / aspect;
   const Rc = Math.min(46, (H - 28) * 0.5);
@@ -80,7 +80,7 @@ function buildBoard(aspect) {
   const pins = [];
   const mills = [];
 
-  // 點在頂端圓角內（往內縮 inset）
+  // Whether a point lies inside the rounded top (shrunk inward by inset)
   const inside = (x, y, inset) => {
     if (x < F + inset || x > LX - inset || y < F + inset) return false;
     if (y < F + Rc) {
@@ -94,7 +94,7 @@ function buildBoard(aspect) {
   const free = (x, y, d) => pins.every((p) => (p.x - x) ** 2 + (p.y - y) ** 2 >= d * d);
   const add = (x, y) => pins.push({ x, y, glow: 0, cd: 0, deg: 0 });
 
-  // 風車與圍著它的一圈釘子（上下留開口）
+  // Windmill and its ring of pins (with openings at the top and bottom)
   const fieldTop = F + Math.min(Rc * 0.55, 18);
   const span = fieldBot - fieldTop;
   if (span > 34) {
@@ -110,13 +110,13 @@ function buildBoard(aspect) {
       }
     }
   }
-  // 格子上方的漏斗
+  // Funnels above the slots
   for (let k = 0; k < SLOTS; k++) {
     const xc = F + slotW * (k + 0.5);
     add(xc - 3.8, H - F - SH - 5);
     add(xc + 3.8, H - F - SH - 5);
   }
-  // 交錯的釘陣
+  // Staggered pin grid
   const dx = 8.6;
   const dy = 7.2;
   let row = 0;
@@ -130,7 +130,7 @@ function buildBoard(aspect) {
       add(jx, y);
     }
   }
-  // 沿著頂弧的一排
+  // A row along the top arc
   for (let a = Math.PI * 1.08; a < Math.PI * 1.95; a += 0.17) {
     const left = Math.cos(a) < 0;
     const cx = left ? F + Rc : 100 - F - Rc;
@@ -138,7 +138,7 @@ function buildBoard(aspect) {
     const y = F + Rc + Math.sin(a) * (Rc - 9.5);
     if (inside(x, y, 6) && free(x, y, 6.6)) add(x, y);
   }
-  // 越高的釘子音越高
+  // Higher pins play higher notes
   for (const p of pins) p.deg = clamp(Math.round((fieldBot - p.y) / dy), 0, 14);
 
   const segs = [{ ax: LX, ay: yL, bx: LX, by: H - F, r: 0.7 }];
@@ -166,7 +166,7 @@ function buildBoard(aspect) {
 
 export default {
   id: 'pachinko',
-  label: '彈珠台',
+  label: 'Pinball board',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 42V20a15 15 0 0 1 30 0v22z" opacity=".45"/><path d="M33 42V22" opacity=".45"/><path d="M15 34v8M21 34v8M27 34v8" opacity=".45"/><circle cx="17" cy="21" r=".6"/><circle cx="24" cy="17" r=".6"/><circle cx="20.5" cy="27" r=".6"/><circle cx="27.5" cy="25" r=".6"/><circle cx="24" cy="30" r="3"/><path d="M36 42v4"/></svg>`,
 
   mount(stage, api) {
@@ -184,15 +184,15 @@ export default {
     let glassImg = null;
     let ballImg = null;
     const balls = [];
-    const lit = new Array(SLOTS).fill(0); // 每格亮度
+    const lit = new Array(SLOTS).fill(0); // Brightness of each slot
     const litCount = new Array(SLOTS).fill(0);
     let spawned = 0;
     let landed = 0;
-    let tip = 0; // 彈簧桿頂端（盤面 y）
+    let tip = 0; // Top of the plunger (board y)
     let pull = 0;
-    let grab = null; // 正在拉彈簧桿的指標
-    let auto = null; // 點一下時自動拉、放
-    let kick = 0; // 放開後頭部彈一下
+    let grab = null; // Pointer currently pulling the plunger
+    let auto = null; // Automatic pull and release after a tap
+    let kick = 0; // Bounce of the plunger head after release
     let shake = { x: 0, y: 0, vx: 0, vy: 0 };
     let removeHint = null;
     let finished = false;
@@ -203,12 +203,12 @@ export default {
     const gestures = new Map();
     let dirty = true;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const layout = () => {
       const aw = v.w - 24;
       const ah = v.h - TOP - BOTTOM;
-      // 直的比較像彈珠台；橫向手機太矮時才讓盤面變寬
+      // Portrait looks more like a pinball board; the board widens only when a landscape phone is too short
       let a = 0.66;
       const sTarget = Math.min(aw / 100, 3.4);
       if (ah / (100 / a + 12) < sTarget) a = clamp(100 / (ah / sTarget - 12), 0.66, 1.35);
@@ -258,7 +258,7 @@ export default {
       lamp.addColorStop(1, 'rgba(0,0,0,0.25)');
       g.fillStyle = lamp;
       g.fillRect(0, 0, v.w, v.h);
-      // 盤子落在桌上的影子
+      // Shadow of the board on the table
       g.save();
       g.shadowColor = 'rgba(0,0,0,0.6)';
       g.shadowBlur = 26 * v.dpr;
@@ -271,7 +271,7 @@ export default {
       deskImg = c;
     };
 
-    // 頂端圓角的路徑（盤面內緣）
+    // Path of the rounded top (inner edge of the board)
     const fieldPath = (g, inset = 0) => {
       const { H, Rc } = B;
       const l = F + inset;
@@ -293,7 +293,7 @@ export default {
       const { H } = B;
       const rnd = seeded(3);
 
-      // 木框：蜂蜜色的楓木，加上木紋與倒角
+      // Frame: honey-colored maple with wood grain and bevels
       g.beginPath();
       g.roundRect(X(0), Y(0), 100 * s, H * s, 6 * s);
       const wood = g.createLinearGradient(X(0), Y(0), X(100), Y(H));
@@ -320,7 +320,7 @@ export default {
       g.lineWidth = 1.5;
       g.stroke();
 
-      // 盤面：深青綠色的漆，燈光從上面照
+      // Board face: deep teal lacquer lit from above
       fieldPath(g);
       const paint = g.createLinearGradient(0, Y(0), 0, Y(H));
       paint.addColorStop(0, '#24403b');
@@ -335,7 +335,7 @@ export default {
       glow.addColorStop(1, 'rgba(0,0,0,0.2)');
       g.fillStyle = glow;
       g.fillRect(X(0), Y(0), 100 * s, H * s);
-      // 手繪的星點與圓圈裝飾
+      // Hand-drawn star and circle decorations
       for (let i = 0; i < 26; i++) {
         const x = 8 + rnd() * 78;
         const y = F + 6 + rnd() * (H - SH - 18);
@@ -357,7 +357,7 @@ export default {
         g.fillStyle = 'rgba(0,0,0,0.12)';
         g.fill();
       }
-      // 格子：凹進去的口袋
+      // Slots: recessed pockets
       for (let k = 0; k < SLOTS; k++) {
         const x0 = F + B.slotW * k;
         const pg = g.createLinearGradient(0, Y(H - F - SH), 0, Y(H - F));
@@ -366,7 +366,7 @@ export default {
         g.fillStyle = pg;
         g.fillRect(X(x0), Y(H - F - SH), B.slotW * s, SH * s);
       }
-      // 發射道：金屬軌
+      // Launch lane: metal rail
       const lane = g.createLinearGradient(X(LX), 0, X(100 - F), 0);
       lane.addColorStop(0, 'rgba(0,0,0,0.35)');
       lane.addColorStop(0.5, 'rgba(0,0,0,0.15)');
@@ -375,12 +375,12 @@ export default {
       g.fillRect(X(LX), Y(B.yL), (100 - F - LX) * s, (H - F - B.yL) * s);
       g.restore();
 
-      // 頂弧的金屬導軌
+      // Metal guide rail along the top arc
       fieldPath(g, 0.4);
       g.strokeStyle = 'rgba(210,200,185,0.55)';
       g.lineWidth = Math.max(1, s * 0.5);
       g.stroke();
-      // 內牆、隔板
+      // Inner walls and dividers
       for (const sg of B.segs) {
         g.beginPath();
         g.moveTo(X(sg.ax), Y(sg.ay));
@@ -396,7 +396,7 @@ export default {
         g.lineTo(X(sg.bx) - sg.r * 0.4 * s, Y(sg.by));
         g.stroke();
       }
-      // 釘子：黃銅，帶影子
+      // Pins: brass, with shadows
       for (const p of B.pins) {
         g.beginPath();
         g.arc(X(p.x) + s * 0.35, Y(p.y) + s * 0.55, PR * s * 1.1, 0, TAU);
@@ -415,7 +415,7 @@ export default {
         g.fillStyle = pg;
         g.fill();
       }
-      // 燈座（熄燈時）
+      // Lamp sockets (when unlit)
       for (let k = 0; k < SLOTS; k++) {
         const x = X(F + B.slotW * (k + 0.5));
         const y = Y(H - F / 2);
@@ -428,7 +428,7 @@ export default {
         g.fillStyle = SLOT_COLORS[k] + '40';
         g.fill();
       }
-      // 下方放彈珠的凹槽
+      // Tray for balls at the bottom
       g.beginPath();
       g.roundRect(X(56), Y(H + 1.5), 30 * s, 5 * s, 2.5 * s);
       g.fillStyle = '#2b2620';
@@ -504,7 +504,7 @@ export default {
     };
     showHint();
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
     const knock = (gain) => {
       const now = performance.now();
@@ -518,7 +518,7 @@ export default {
       if (vn >= 0) return 0;
       b.vx -= (1 + e) * vn * nx;
       b.vy -= (1 + e) * vn * ny;
-      // 一點點摩擦
+      // A little friction
       const tx = -ny;
       const ty = nx;
       const vt = b.vx * tx + b.vy * ty;
@@ -573,7 +573,7 @@ export default {
       b.x = m.x + nx * (R + RB);
       b.y = m.y + ny * (R + RB);
       const vn = bounce(b, nx, ny, 0.35, false);
-      // 風車葉片把切線方向的速度互相交換一點
+      // Windmill blades and the ball exchange a bit of tangential velocity
       const tx = -ny;
       const ty = nx;
       const vt = b.vx * tx + b.vy * ty;
@@ -616,7 +616,7 @@ export default {
           b.x += b.vx * h;
           b.y += b.vy * h;
 
-          // 頂端：兩個圓角 + 平頂
+          // Top: two rounded corners + a flat top
           if (b.y < F + Rc) {
             const cl = F + Rc;
             const cr = 100 - F - Rc;
@@ -645,7 +645,7 @@ export default {
             const vn = bounce(b, -1, 0, 0.2, false);
             if (vn < 30 && b.y > F + Rc) rollLevel = Math.max(rollLevel, Math.abs(b.vy) * 0.6);
           }
-          // 發射道底部是彈簧桿頭，其他地方是盤底
+          // The floor is the plunger head in the launch lane and the board bottom elsewhere
           const floor = inLane(b) ? tip : H - F;
           if (b.y > floor - RB) {
             b.y = floor - RB;
@@ -656,7 +656,7 @@ export default {
             }
           }
           for (const sg of B.segs) capsule(b, sg);
-          // 單向擋片：往下掉的珠子被擋回盤面，往上射的穿過去
+          // One-way flap: falling balls bounce back onto the board, rising balls pass through
           const f = B.flap;
           if (b.vy > 0 && b.x > LX - RB && b.y < f.ay + RB) {
             const ex = f.bx - f.ax;
@@ -676,7 +676,7 @@ export default {
           for (const m of B.mills) hitMill(b, m, now);
           if (b.y > H - F - SH + RB * 0.6 && b.x < LX) land(b);
         }
-        // 珠子互撞
+        // Ball-to-ball collisions
         for (let i = 0; i < balls.length; i++) {
           for (let j = i + 1; j < balls.length; j++) {
             const a = balls[i];
@@ -705,7 +705,7 @@ export default {
           }
         }
       }
-      // 卡在兩根釘子中間太久就輕輕推一下
+      // Give a gentle push to a ball stuck between two pins for too long
       for (const b of balls) {
         const sp = Math.hypot(b.vx, b.vy);
         const resting = b.slot >= 0 || (inLane(b) && b.y > tip - RB - 1.5);
@@ -742,7 +742,7 @@ export default {
       b.vx = 0;
     };
 
-    // 敲一下盤子：飛行中的珠子被震一下
+    // Knocking the board jolts balls in flight
     const nudge = (dx, dy) => {
       const k = Math.hypot(dx, dy) || 1;
       const ux = dx / k;
@@ -761,7 +761,7 @@ export default {
       api.haptic(10);
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
 
     const toBoard = (p) => [(p.x - ox) / s, (p.y - oy) / s];
     const onPlunger = (p) => {
@@ -784,7 +784,7 @@ export default {
         if (grab && grab.id === p.id) {
           const np = clamp((p.y - grab.y0) / s, 0, PULL);
           if (np > 0.6) grab.moved = true;
-          // 彈簧被壓緊的喀喀聲
+          // Clicks as the spring compresses
           if (Math.floor(np) !== Math.floor(pull) && np > pull) api.sfx.tick({ pitch: 1.6 + np * 0.12, gain: 0.12 });
           pull = np;
           tip = B.tip0 + pull;
@@ -817,7 +817,7 @@ export default {
       },
     });
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
 
     const drawMill = (m) => {
       const x = X(m.x);
@@ -861,7 +861,7 @@ export default {
       const hx0 = X(LX + 0.7);
       const hw = (100 - F - LX - 0.7) * s;
       const ty = Y(tip - kick * 1.6);
-      // 彈簧：從桿頭到盤底，被拉下來時壓緊
+      // Spring: from the plunger head to the board bottom, compressed when pulled down
       const top = ty + s * 1.4;
       const bot = Y(H - F);
       const n = 9;
@@ -874,14 +874,14 @@ export default {
       ctx.strokeStyle = '#b7ada0';
       ctx.lineWidth = Math.max(1, s * 0.35);
       ctx.stroke();
-      // 桿頭
+      // Plunger head
       ctx.beginPath();
       ctx.roundRect(hx0 + 1, ty, hw - 2, s * 1.4, s * 0.4);
       ctx.fillStyle = '#c9a35a';
       ctx.fill();
     };
 
-    // 穿出盤底的桿子與握把
+    // Rod and knob sticking out below the board
     const drawKnob = () => {
       const bot = Y(B.H - F);
       const [kx, ky] = knob();
@@ -912,7 +912,7 @@ export default {
       ctx.save();
       fieldPath(ctx);
       ctx.clip();
-      // 格子亮起來
+      // Lit slots
       for (let k = 0; k < SLOTS; k++) {
         const on = Math.min(1, lit[k]) * (litCount[k] ? 1 : 0);
         if (on <= 0) continue;
@@ -923,7 +923,7 @@ export default {
         ctx.fillStyle = gy;
         ctx.fillRect(x0, Y(H - F - SH), B.slotW * s, SH * s);
       }
-      // 剛被撞到的釘子閃一下
+      // Pins flash briefly after a hit
       for (const p of B.pins) {
         if (p.glow <= 0) continue;
         ctx.beginPath();
@@ -934,7 +934,7 @@ export default {
       for (const m of B.mills) drawMill(m);
       drawPlunger();
       for (const b of balls) drawBall(b.x, b.y);
-      // 擋片
+      // Flap
       const f = B.flap;
       ctx.beginPath();
       ctx.moveTo(X(f.ax), Y(f.ay));
@@ -947,7 +947,7 @@ export default {
       ctx.drawImage(glassImg, 0, 0, v.w, v.h);
       drawKnob();
 
-      // 下緣的燈
+      // Lamps along the bottom edge
       for (let k = 0; k < SLOTS; k++) {
         if (!litCount[k]) continue;
         const x = X(F + B.slotW * (k + 0.5));
@@ -965,18 +965,18 @@ export default {
         ctx.fill();
         ctx.globalAlpha = 1;
       }
-      // 凹槽裡還沒打的珠子
+      // Unplayed balls in the tray
       for (let i = 0; i < BALLS - spawned; i++) drawBall(58.5 + i * 4.6, H + 4);
       ctx.restore();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     const stopLoop = loop((dt, now) => {
       if (!roll && audioContext().state === 'running') roll = api.sfx.hiss({ type: 'lowpass', freq: 700, q: 0.7 });
       spawn();
       if (auto) {
-        // 點一下：自動拉下再放開
+        // Tap: pull down and release automatically
         auto.t += dt;
         const k = clamp(auto.t / 0.16, 0, 1);
         const np = auto.to * k;
@@ -999,7 +999,7 @@ export default {
       }
       for (let k = 0; k < SLOTS; k++) if (lit[k] > 1) lit[k] = Math.max(1, lit[k] - dt * 1.5);
       kick = Math.max(0, kick - dt / 0.12);
-      // 盤子被敲：彈簧阻尼
+      // Board knock: damped spring
       for (let n = Math.ceil(dt / 0.004), i = 0; i < n; i++) {
         const h = dt / n;
         shake.vx += (-shake.x * 900 - shake.vx * 30) * h;
@@ -1007,7 +1007,7 @@ export default {
         shake.x += shake.vx * h;
         shake.y += shake.vy * h;
       }
-      // 什麼都沒在動就不重畫
+      // Skip redrawing when nothing is moving
       const busy =
         auto || grab || kick > 0 || Math.abs(shake.x) + Math.abs(shake.vx) > 0.02 ||
         balls.some((b) => Math.abs(b.vx) + Math.abs(b.vy) > 1) ||

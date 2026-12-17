@@ -1,15 +1,15 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 慢回彈捏捏：桌上幾團軟度不同的 Q 軟物。手指壓下去會凹陷、往兩邊攤開、從手指旁鼓起來，
-// 放手後兩三秒慢慢回彈。每一團都捏過、也回彈完，就完成。
-// 每團是一圈質點（PBD）：邊長約束 + 面積約束 + 很弱的形狀回復，手指是一根從上面壓下來的膠囊。
+// Slow-rising squishy: a few soft toys of different firmness sit on a desk. A pressing finger dents one; it spreads sideways and bulges up beside the finger,
+// then slowly rises back over two or three seconds after release. The game ends when every squishy has been squeezed and has fully recovered.
+// Each squishy is a ring of particles (PBD): edge-length constraints + an area constraint + a very weak shape restoring force. The finger is a capsule that presses down from above.
 
 const TOP = 76;
 const TAU = Math.PI * 2;
 const N = 44;
 const sg = (x) => (x < 0 ? -1 : 1);
 
-// 上下兩半用不同指數的超橢圓，底部平平地坐在桌上
+// The top and bottom halves use superellipses with different exponents, so the base sits flat on the desk
 function blobShape({ a = 1, bt = 0.75, bb = 0.4, nt = 2.2, nb = 3.6, pinch = 0 }) {
   const pts = [];
   for (let i = 0; i < N; i++) {
@@ -29,7 +29,7 @@ function blobShape({ a = 1, bt = 0.75, bb = 0.4, nt = 2.2, nb = 3.6, pinch = 0 }
 
 const KINDS = [
   {
-    // 麵團：最軟、回彈最慢，表面有一點麵粉
+    // Dough: the softest and slowest to recover, with a little flour on the surface
     id: 'dough',
     shape: blobShape({ a: 1, bt: 0.74, bb: 0.36, nt: 2.1, nb: 3.8 }),
     col: ['#f8eedb', '#e6d3b0', '#bba27a'],
@@ -37,7 +37,7 @@ const KINDS = [
     deco: 'flour',
   },
   {
-    // 方塊：抹茶色的 Q 方塊，偏紮實
+    // Cube: a matcha-green jelly cube, on the firm side
     id: 'cube',
     shape: blobShape({ a: 0.86, bt: 0.9, bb: 0.36, nt: 5, nb: 5 }),
     col: ['#d4e0b4', '#aabf86', '#7d9160'],
@@ -45,7 +45,7 @@ const KINDS = [
     deco: 'face',
   },
   {
-    // 小籠包：皮薄、會抖，上面一圈摺子
+    // Soup dumpling: thin skin that jiggles, with a ring of pleats on top
     id: 'bao',
     shape: blobShape({ a: 1.04, bt: 0.98, bb: 0.34, nt: 2, nb: 4, pinch: 0.55 }),
     col: ['#f7f0e3', '#e8dac2', '#c3ad88'],
@@ -53,7 +53,7 @@ const KINDS = [
     deco: 'pleats',
   },
   {
-    // 麵包：金黃外皮、表面劃了三刀，彈但慢
+    // Bread: golden crust with three scores on top; springy but slow
     id: 'bread',
     shape: blobShape({ a: 1.1, bt: 0.66, bb: 0.3, nt: 2.4, nb: 4 }),
     col: ['#e9b06a', '#c98443', '#8f5525'],
@@ -62,7 +62,7 @@ const KINDS = [
   },
 ];
 
-// 裝飾用的點（單位座標），畫的時候跟著外圈的位移變形
+// Decoration points (unit coordinates); drawing deforms them with the outer ring's displacement
 function decoPoints(kind, shape) {
   const top = Math.min(...shape.map((p) => p[1]));
   const H = -top;
@@ -110,7 +110,7 @@ function decoPoints(kind, shape) {
   return { lines, dots, hi: [-0.36, top + H * 0.22] };
 }
 
-// 低通雜訊往下掃：壓下去那一聲「噗」
+// Low-pass noise sweeping down: the soft "pff" of a press
 function squish(gain = 1) {
   const a = audioContext();
   if (a.state !== 'running') return;
@@ -141,7 +141,7 @@ function squish(gain = 1) {
 
 export default {
   id: 'slow-squishy',
-  label: '慢回彈捏捏',
+  label: 'Slow-rising squishy',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 38c0-9 5-16 11-16 3 0 4 3 7 3s4-3 7-3c6 0 11 7 11 16z"/><path d="M24 25V10" opacity=".55"/><path d="M19 15l5-5 5 5" opacity=".55"/><path d="M4 42h40" opacity=".35"/></svg>`,
 
   mount(stage, api) {
@@ -166,7 +166,7 @@ export default {
     let breath = null;
     let started = false;
 
-    /* ---------- 版面 ---------- */
+    /* ---------- Layout ---------- */
 
     const restPt = (b, i, s = 1) => [b.hx + b.k.shape[i][0] * b.r * (2 - s), b.hy + b.k.shape[i][1] * b.r * s];
 
@@ -204,7 +204,7 @@ export default {
           for (let j = 0; j < N; j++) {
             b.x[j] = b.hx + (b.x[j] - ohx) * k;
             b.y[j] = b.hy + (b.y[j] - ohy) * k;
-            // 上一步的位置也要一起搬，不然會被當成速度甩出去
+            // Move the previous positions too; otherwise the jump counts as velocity and flings the points away
             b.px[j] = b.x[j];
             b.py[j] = b.y[j];
           }
@@ -220,7 +220,7 @@ export default {
           a += p[0] * q[1] - q[0] * p[1];
         }
         b.A0 = (a / 2) * b.r * b.r;
-        // 裝飾點的權重：用最近的幾個外圈點做反距離加權
+        // Decoration point weights: inverse-distance weighting over the nearest outer-ring points
         const mkW = (px, py) => {
           const ws = b.k.shape.map((q, j) => [j, 1 / ((q[0] - px) ** 2 + (q[1] - py) ** 2 + 0.04)]);
           ws.sort((m, n) => n[1] - m[1]);
@@ -249,7 +249,7 @@ export default {
     showHint();
     const offResize = v.onResize(layout);
 
-    /* ---------- 物理 ---------- */
+    /* ---------- Physics ---------- */
 
     const area = (b) => {
       let a = 0;
@@ -271,13 +271,13 @@ export default {
         x[i] += vx;
         y[i] += vy;
       }
-      // 還沒捏過的會輕輕呼吸，像在等人捏
+      // Squishies not yet squeezed breathe gently, as if waiting for a squeeze
       const br = b.squeezed || reducedMotion ? 0 : 0.012 * Math.sin(b.breathe);
-      // 手指壓著時保持體積（會往旁邊鼓）；放手後只靠很慢的形狀回復，像記憶海綿
+      // While a finger presses, volume is preserved (so it bulges sideways); after release only the slow shape restoring acts, like memory foam
       const held = fl.some((f) => !f.up);
       const soft = held ? 1 : b.k.relax;
       for (let it = 0; it < 4; it++) {
-        // 手指：從上面壓下來的指腹（扁橢圓）加上面的手指
+        // Finger: the fingertip pad pressing down from above (a flat ellipse) plus the finger above it
         for (const f of fl) {
           for (let i = 0; i < N; i++) {
             const dx = x[i] - f.x;
@@ -294,7 +294,7 @@ export default {
             }
           }
         }
-        // 邊長
+        // Edge lengths
         const ke = b.k.edge * soft;
         for (let i = 0; i < N; i++) {
           const j = (i + 1) % N;
@@ -305,7 +305,7 @@ export default {
           x[i] += dx * c; y[i] += dy * c;
           x[j] -= dx * c; y[j] -= dy * c;
         }
-        // 面積（體積守恆，壓下去就往旁邊鼓）
+        // Area (volume is conserved, so a press makes it bulge sideways)
         const A = area(b);
         const C = A - b.A0 * (1 + br);
         let g2 = 0;
@@ -323,7 +323,7 @@ export default {
           x[i] += lam * gx[i];
           y[i] += lam * gy[i];
         }
-        // 桌面（有摩擦，不會整團滑走）
+        // Desk (friction keeps the whole squishy from sliding away)
         for (let i = 0; i < N; i++) {
           if (y[i] >= b.floor - 0.5) {
             y[i] = Math.min(y[i], b.floor);
@@ -331,7 +331,7 @@ export default {
           }
         }
       }
-      // 形狀回復：很慢，所以會慢慢彈回來
+      // Shape restoring: very slow, so it rises back gradually
       let cx = 0;
       let cy = 0;
       for (let i = 0; i < N; i++) { cx += x[i]; cy += y[i]; }
@@ -342,8 +342,8 @@ export default {
       for (let i = 0; i < N; i++) { const q = b.k.shape[i]; rx += q[0]; ry += q[1]; }
       rx = rx / N * b.r;
       ry = ry / N * b.r;
-      // 目標形狀永遠坐在桌上；左右被推走的會慢慢回家
-      // 壓著時目標形狀本身也被壓扁、攤開；放手後目標回到原形，位置慢慢跟上
+      // The target shape always sits on the desk; a squishy pushed sideways slowly drifts back home
+      // While pressed, the target shape itself flattens and spreads; after release it returns to its original form and the points slowly follow
       const gcx = lerp(cx, b.hx + rx, 0.35);
       const sz = b.sqz;
       const ex = 1 + b.k.spread * sz;
@@ -355,7 +355,7 @@ export default {
         const gx2 = gcx + (q[0] * b.r - rx) * ex;
         const gy2 = b.hy + q[1] * b.r * ey;
         dev += Math.hypot(gx2 - x[i], gy2 - y[i]);
-        // 同時移動上一步的位置：只修正位置、不灌速度，回彈才會是慢慢的指數衰減
+        // Move the previous positions as well: this corrects only the positions without adding velocity, so the recovery is a slow exponential decay
         const ddx = (gx2 - x[i]) * al;
         const ddy = (gy2 - y[i]) * al;
         x[i] += ddx;
@@ -366,7 +366,7 @@ export default {
       b.dev = dev / N / b.r;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Input ---------- */
 
     const topAt = (b, fx, fr) => {
       let t = Infinity;
@@ -390,7 +390,7 @@ export default {
       const bb = bounds(b);
       const H = b.floor - bb.y0;
       f.tx = clamp(p.x, bb.x0 + f.r * 0.6, bb.x1 - f.r * 0.6);
-      // 壓得再深也留一點厚度
+      // Keep some thickness however deep the press
       const H0 = b.H0 * b.r;
       f.ty = clamp(p.y, b.floor - H0 * 0.75, b.floor - H0 * 0.36 - f.ry);
     };
@@ -405,7 +405,7 @@ export default {
           hiss = api.sfx.hiss({ type: 'lowpass', freq: 320, q: 0.6 });
           breath = api.sfx.hiss({ type: 'bandpass', freq: 1500, q: 0.5 });
         }
-        // 找最近的一團；離每一團都遠就是敲桌子，大家一起抖一下
+        // Find the nearest squishy; a press far from all of them taps the desk, and they all jiggle together
         let best = null;
         let bd = Infinity;
         for (const b of blobs) {
@@ -446,7 +446,7 @@ export default {
       },
     });
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
 
     let pressSpd = 0;
     let rebSpd = 0;
@@ -457,7 +457,7 @@ export default {
         const ox = f.x;
         const oy = f.y;
         f.x += clamp(f.tx - f.x, -1200 * dt, 1200 * dt);
-        // 下壓慢、抬起快
+        // Press down slowly, lift quickly
         const sp = f.up ? 1300 : 300 + 500 * Math.min(1, f.b.pressT * 2);
         f.y += clamp(f.ty - f.y, -sp * dt, sp * dt);
         f.b.pressT += dt;
@@ -484,7 +484,7 @@ export default {
         step(b, h, fl);
         if (b.sqz > 0.3) b.squeezed = true;
         if (!fl.length && b.dev < before) reb += (before - b.dev) / dt;
-        // 回彈完：輕輕吐一口氣
+        // Fully recovered: a soft exhale
         if (b.squeezed && !b.done && !fl.length && b.dev < 0.025) {
           b.done = true;
           api.sfx.swish({ dur: 0.5, gain: 0.08, from: 900, to: 400 });
@@ -530,7 +530,7 @@ export default {
       const H = b.floor - bb.y0;
       const W = bb.x1 - bb.x0;
       const cx = (bb.x0 + bb.x1) / 2;
-      // 桌上的影子
+      // Shadow on the desk
       const sh = ctx.createRadialGradient(cx, b.floor, 0, cx, b.floor, W * 0.62);
       sh.addColorStop(0, 'rgba(0,0,0,0.45)');
       sh.addColorStop(1, 'rgba(0,0,0,0)');
@@ -551,7 +551,7 @@ export default {
       ctx.fill();
       ctx.save();
       ctx.clip();
-      // 柔和的體積感：左上亮、右下暗
+      // Soft shading for volume: lighter at top left, darker at bottom right
       const lg = ctx.createRadialGradient(cx - W * 0.2, bb.y0 + H * 0.25, 0, cx - W * 0.1, bb.y0 + H * 0.35, Math.max(W, H) * 0.75);
       lg.addColorStop(0, 'rgba(255,252,244,0.4)');
       lg.addColorStop(0.6, 'rgba(255,252,244,0)');
@@ -572,7 +572,7 @@ export default {
         ctx.fillStyle = ug;
         ctx.fillRect(bb.x0, b.floor - H * 0.3, W, H * 0.3);
       }
-      // 內側的亮邊與暗邊，讓邊緣有厚度
+      // Inner light and dark rims give the edge some thickness
       ctx.save();
       ctx.translate(0, 3.5);
       outline(b);
@@ -588,7 +588,7 @@ export default {
       ctx.lineWidth = 5;
       ctx.stroke();
 
-      // 裝飾
+      // Decorations
       const W8 = b.weights;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -650,7 +650,7 @@ export default {
         ctx.arc(x, y, d[2] * b.r, 0, TAU);
         ctx.fill();
       });
-      // 光澤：跟著表面移動，被壓扁時也一起變扁
+      // Highlight: moves with the surface and flattens when the squishy is squashed
       const [hx, hy] = mapPt(b, W8.hi, b.deco.hi);
       const sx = W / (b.r * 2);
       const sy = H / (b.r * 0.9);
@@ -668,7 +668,7 @@ export default {
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.fill();
       ctx.restore();
-      // 手指壓著的地方有一圈陰影
+      // A ring of shadow where the finger presses
       for (const f of fingers.values()) {
         if (f.b !== b) continue;
         const fg = ctx.createRadialGradient(f.x, f.y + f.ry * 0.6, 0, f.x, f.y + f.ry * 0.6, f.r * 2.2);

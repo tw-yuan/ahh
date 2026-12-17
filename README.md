@@ -1,61 +1,67 @@
 # ahh
 
-隨機的 ASMR 舒壓小遊戲。畫面上沒有任何文字，打開就玩，玩完自動換下一個；左上角可以回去重玩玩過的遊戲。
+Ad-free ASMR mini games with no text. When you open the site, a random game starts. When you finish it, the next one starts. The button in the top-left corner lets you replay any game you have already played.
 
-## 遊戲
+Live site: <https://ahhh.yuan-tw.net>
 
-共 53 個。題材來自 2025–2026 年短影音、ASMR 研究、舒壓手遊與臺日韓流行趨勢的調查。每個遊戲都沒有失敗狀態，亂玩也會有好玩的回饋。
+## Games
 
-| 類型 | 遊戲 |
+There are 53 games. The topics come from research into short-video trends, ASMR studies, stress-relief mobile games, and recent trends in Taiwan, Japan and Korea (2025–2026). No game has a fail state, and playing it "wrong" still gives a fun result. For example, a circle pushed into the triangle hole gets squeezed through.
+
+| Type | Games |
 | --- | --- |
-| 捏、擠 | 脆皮捏捏 `crispy-squishy`、慢回彈捏捏 `slow-squishy`、史萊姆 `slime`、擠凍蜂蜜 `honey-coil` |
-| 按、戳、排 | 泡泡紙 `bubble-wrap`、翻面 Pop It `pop-it`、鍵帽 `keycaps`、戳戳樂 `poke-board`、拼豆 `fuse-beads`、待辦打勾 `checklist`、顏色排序 `hue-sort` |
-| 碎、壓、切 | 切動力沙 `sand-slice`、玻璃水果 `glass-fruit`、液壓機 `hydraulic-press`、碎紙機 `paper-shred`、冷凍果凍 `frozen-jelly`、掰巧克力 `choco-snap`、揉紙團 `crumple-paper`、拆免洗筷 `chopsticks` |
-| 刮、洗、剃、耙 | 高壓清洗 `pressure-wash`、刮刮樂 `scratch-card`、剪羊毛 `sheep-shear`、除毛球 `lint-shave`、枯山水 `zen-rake`、踩新雪 `snow-press` |
-| 撕、削、貼、踩 | 撕保護膜 `peel-film`、撕紙膠帶 `tape-reveal`、削果皮 `fruit-peel`、果凍貼紙 `puffy-stickers`、踩落葉 `leaf-crunch` |
-| 轉、塑、做 | 拉坯 `pottery`、木工車床 `wood-lathe`、蛋糕裝飾 `cake-decor`、玉子燒 `tamagoyaki`、攪拌顏料 `paint-stir` |
-| 倒、流、火、冰 | 熔金屬澆鑄 `molten-pour`、倒彩沙瓶 `sand-art`、營火 `campfire`、冰湖丟石 `ice-skip`、倒水 `pour-glass`、雨打窗 `rain-window` |
-| 擺、吸、彈、轉 | 牛頓擺 `newtons-cradle`、磁力球 `magnet-balls`、彈珠台 `pachinko`、指尖陀螺 `fidget-spinner`、推骨牌（物理）`dominoes` |
-| 拆、配、串、響 | 拆螺絲 `unscrew`、形狀配對（亂塞也行）`shape-fit`、扭蛋機 `gacha`、串珠手鍊 `bead-bracelet`、風鈴 `wind-chimes`、敲敲板 `tap-board`、翻書 `page-flip` |
+| Squeeze | Crispy squishy `crispy-squishy`, slow-rising squishy `slow-squishy`, crunchy slime `slime`, frozen honey `honey-coil` |
+| Press and sort | Bubble wrap `bubble-wrap`, pop it `pop-it`, keycaps `keycaps`, poke board `poke-board`, fuse beads `fuse-beads`, checklist `checklist`, color gradient puzzle `hue-sort` |
+| Crush and cut | Slicing kinetic sand `sand-slice`, glass fruit `glass-fruit`, hydraulic press `hydraulic-press`, paper shredder `paper-shred`, frozen jelly `frozen-jelly`, snapping chocolate `choco-snap`, crumpling paper `crumple-paper`, splitting chopsticks `chopsticks` |
+| Scrape and clean | Pressure washing `pressure-wash`, scratch card `scratch-card`, sheep shearing `sheep-shear`, fabric shaver `lint-shave`, zen garden `zen-rake`, fresh snow `snow-press` |
+| Peel and stick | Peeling a screen protector `peel-film`, masking tape `tape-reveal`, peeling fruit `fruit-peel`, puffy stickers `puffy-stickers`, crunchy leaves `leaf-crunch` |
+| Shape and make | Pottery wheel `pottery`, wood lathe `wood-lathe`, cake decorating `cake-decor`, tamagoyaki `tamagoyaki`, stirring paint `paint-stir` |
+| Pour, flow, fire and ice | Molten metal `molten-pour`, sand art bottle `sand-art`, campfire `campfire`, stones on ice `ice-skip`, pouring water `pour-glass`, rain on the window `rain-window` |
+| Swing, snap and spin | Newton's cradle `newtons-cradle`, magnetic balls `magnet-balls`, pinball board `pachinko`, fidget spinner `fidget-spinner`, dominoes with physics `dominoes` |
+| Take apart and ring | Unscrewing `unscrew`, shape sorter `shape-fit`, capsule toy machine `gacha`, bead bracelet `bead-bracelet`, wind chimes `wind-chimes`, tapping board `tap-board`, flipping pages `page-flip` |
 
-## 本機執行
+## Running locally
 
-純靜態網站，沒有建置步驟，也沒有相依套件。
+The site is plain static files. It has no build step and no dependencies.
 
 ```sh
 python3 -m http.server -d public 8000
-# 或
+# or
 npx wrangler pages dev public
 ```
 
-打開 <http://localhost:8000>。網址加上 `#遊戲id`（例如 `#bubble-wrap`）可以直接開某個遊戲。
+Open <http://localhost:8000>. Add `#game-id` to the URL (for example `#bubble-wrap`) to open a specific game.
 
-## 部署到 Cloudflare Pages
+## Deploying to Cloudflare Pages
 
-**Git 自動部署**：在 Cloudflare Dashboard 建立 Pages 專案並連結這個 repo，設定如下：
+**Git integration:** create a Pages project in the Cloudflare dashboard, connect this repo, and use these settings:
 
-| 欄位 | 值 |
+| Setting | Value |
 | --- | --- |
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | 留空 |
+| Build command | (leave empty) |
 | Build output directory | `public` |
 
-**用 Wrangler 直接上傳**：
+**Direct upload with Wrangler:**
 
 ```sh
 npx wrangler pages deploy public --project-name ahh
 ```
 
-`public/_headers` 會設定 CSP 等安全標頭。
+`public/_headers` sets the Content Security Policy and other security headers.
 
-## 新增遊戲
+## Adding a game
 
-1. 在 `public/src/games/` 新增 `<id>.js`，格式寫在 `public/src/games/index.js` 開頭的註解，可以參考 `bubble-wrap.js`。
-2. 把 id 加進 `public/src/games/index.js` 的 `ids`。
+1. Add `<id>.js` to `public/src/games/`. The comment at the top of `public/src/games/index.js` describes the format, and `bubble-wrap.js` is a short example.
+2. Add the id to the `ids` list in `public/src/games/index.js`.
 
-共用工具（畫布、指標、音效、震動、手勢提示）都在 `public/src/kit.js`，音效全部用 Web Audio 即時合成。
+Shared helpers live in `public/src/kit.js`: canvas setup, the animation loop, pointer input, sound, haptics and gesture hints. Every sound is synthesized live with Web Audio, so the site has no audio files.
 
-## 第三方
+## How it was made
 
-- [planck](https://github.com/piqnt/planck.js) 1.5.1（MIT，Box2D 的 JS 移植），放在 `public/vendor/`，骨牌、玻璃水果、冷凍果凍使用。
+The project was built with Claude. Claude subagents ran in parallel to research what people currently find satisfying, and they wrote and tested most of the code. The author set the concept and the rules, chose the games and reviewed the results.
+
+## Third-party code
+
+- [planck](https://github.com/piqnt/planck.js) 1.5.1 (MIT), a JavaScript port of Box2D, is in `public/vendor/`. The dominoes, glass fruit and frozen jelly games use it for physics.

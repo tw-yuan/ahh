@@ -1,21 +1,21 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, ease, reducedMotion, safeInsets, audioContext, audioOut } from '../kit.js';
 
-// 刮刮樂：拿硬幣刮掉銀漆，底下是彩色圖案和三個一樣的吉祥圖示。刮掉八成五，剩下的銀漆碎開飄走。
+// Scratch card: scrape off the silver coating with a coin to reveal a colorful pattern and three matching lucky symbols. Once 85% is scratched off, the remaining coating breaks apart and drifts away.
 
 const TOP = 76;
 const SIDE = 16;
 const GOAL = 0.85;
 const TAU = Math.PI * 2;
-const P = 44; // 卡片離屏圖四周留給陰影的邊
-const M = 60; // 銀屑可以滑出卡片的範圍
+const P = 44; // Margin around the offscreen card image, reserved for the shadow
+const M = 60; // How far silver flakes can slide past the card
 
-/* ---------- 聲音 ---------- */
+/* ---------- Sound ---------- */
 
 let bufs = null;
 function buffers(ac) {
   if (bufs?.ac === ac) return bufs;
   const sr = ac.sampleRate;
-  // 粉紅雜訊（Paul Kellet）：摩擦的表面紋理
+  // Pink noise (Paul Kellet): texture of the rubbing surface
   const pink = ac.createBuffer(1, sr * 2, sr);
   const d = pink.getChannelData(0);
   let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
@@ -33,7 +33,7 @@ function buffers(ac) {
   const white = ac.createBuffer(1, sr, sr);
   const wd = white.getChannelData(0);
   for (let i = 0; i < wd.length; i++) wd[i] = Math.random() * 2 - 1;
-  // 顆粒包絡：一秒內 240 顆，大小近似對數均勻（大量小顆、少數大顆）
+  // Grain envelope: 240 grains per second, sizes roughly log-uniform (many small grains, a few large ones)
   const gr = 8000;
   const grain = ac.createBuffer(1, gr, gr);
   const gd = grain.getChannelData(0);
@@ -50,7 +50,7 @@ function buffers(ac) {
   return bufs;
 }
 
-// 刮擦聲：粉紅雜訊 → 帶通 → 顆粒 AM。set(音量, 中心頻率, 讀取速率)
+// Scraping sound: pink noise → band-pass → grain AM. set(volume, center frequency, playback rate)
 function rubVoice(ac, out, b) {
   const src = ac.createBufferSource();
   src.buffer = b.pink;
@@ -90,11 +90,11 @@ function rubVoice(ac, out, b) {
   };
 }
 
-/* ---------- 卡面圖案（世界座標） ---------- */
+/* ---------- Card artwork (world coordinates) ---------- */
 
 const ICONS = ['ingot', 'clover', 'cherry', 'star'];
 
-// 元寶
+// Gold ingot
 function ingot(g) {
   const gold = g.createLinearGradient(0, -0.7, 0, 0.7);
   gold.addColorStop(0, '#ffe39a');
@@ -118,7 +118,7 @@ function ingot(g) {
   g.fillStyle = gold;
   g.fill();
   g.stroke();
-  // 光澤
+  // Sheen
   g.fillStyle = 'rgba(255,255,240,0.65)';
   g.beginPath();
   g.ellipse(-0.17, -0.38, 0.13, 0.07, -0.6, 0, TAU);
@@ -128,7 +128,7 @@ function ingot(g) {
   g.fill();
 }
 
-// 四葉草
+// Four-leaf clover
 function clover(g) {
   g.strokeStyle = '#4f7432';
   g.lineWidth = 0.1;
@@ -167,7 +167,7 @@ function clover(g) {
   g.fill();
 }
 
-// 櫻桃
+// Cherries
 function cherry(g) {
   g.strokeStyle = '#6b6a2c';
   g.lineWidth = 0.07;
@@ -199,7 +199,7 @@ function cherry(g) {
   }
 }
 
-// 圓角星星
+// Rounded star
 function star(g) {
   const path = new Path2D();
   for (let i = 0; i < 10; i++) {
@@ -231,7 +231,7 @@ function star(g) {
 
 const DRAW = { ingot, clover, cherry, star };
 
-// 圖示底下的圓盤
+// Disc behind each symbol
 function plate(g, r) {
   const p = g.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
   p.addColorStop(0, '#fffbf1');
@@ -258,7 +258,7 @@ function drawIcon(g, kind, x, y, sz) {
   g.restore();
 }
 
-// 卡面：深紅底、金框、太陽紋徽章；刮區底下是奶油色底、彩色紙花和三個圖示
+// Card face: deep red background, gold frame, sunburst emblem; under the scratch area, a cream background, colorful confetti and three symbols
 function drawCard(g, L, kind) {
   const { W, H, S, E, icons } = L;
   g.save();
@@ -282,7 +282,7 @@ function drawCard(g, L, kind) {
   g.fillStyle = base;
   g.fillRect(0, 0, W, H);
 
-  // 太陽光芒
+  // Sun rays
   g.save();
   g.translate(E.x, E.y);
   const far = Math.hypot(W, H);
@@ -301,7 +301,7 @@ function drawCard(g, L, kind) {
   g.fillRect(-E.r * 2.4, -E.r * 2.4, E.r * 4.8, E.r * 4.8);
   g.restore();
 
-  // 細菱格
+  // Fine diamond lattice
   g.strokeStyle = 'rgba(255,214,150,0.06)';
   g.lineWidth = 1;
   g.beginPath();
@@ -312,13 +312,13 @@ function drawCard(g, L, kind) {
     g.lineTo(x + H, 0);
   }
   g.stroke();
-  // 紙的纖維顆粒
+  // Paper fiber grain
   for (let i = 0; i < (W * H) / 90; i++) {
     g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,220,190,0.06)';
     g.fillRect(Math.random() * W, Math.random() * H, rand(0.6, 1.6), rand(0.6, 1.6));
   }
 
-  // 金色雙框與四角菱形
+  // Double gold frame with diamonds at the corners
   const gold = '#dcb46c';
   g.strokeStyle = gold;
   g.lineWidth = 1.8;
@@ -342,7 +342,7 @@ function drawCard(g, L, kind) {
     g.fill();
   }
 
-  // 徽章：金環、八瓣花
+  // Emblem: gold ring, eight-petal flower
   g.save();
   g.translate(E.x, E.y);
   const R = E.r;
@@ -384,7 +384,7 @@ function drawCard(g, L, kind) {
   g.arc(0, 0, R * 0.1, 0, TAU);
   g.fill();
   g.restore();
-  // 祥雲：兩側的捲雲線
+  // Auspicious clouds: curling cloud lines on both sides
   g.strokeStyle = 'rgba(232,192,118,0.75)';
   g.lineWidth = 1.6;
   g.lineCap = 'round';
@@ -405,7 +405,7 @@ function drawCard(g, L, kind) {
     g.stroke();
   }
 
-  // 小圓點裝飾列
+  // Decorative row of small dots
   if (L.band) {
     const { x0, x1, y } = L.band;
     const n = Math.max(3, Math.round((x1 - x0) / 18));
@@ -426,14 +426,14 @@ function drawCard(g, L, kind) {
     g.globalAlpha = 1;
   }
 
-  // 刮區外框
+  // Scratch area border
   g.strokeStyle = gold;
   g.lineWidth = 1.4;
   g.beginPath();
   g.roundRect(S.x - 5, S.y - 5, S.w + 10, S.h + 10, 12);
   g.stroke();
 
-  // ---- 刮區底下的彩色圖案 ----
+  // ---- Colorful artwork under the scratch area ----
   g.save();
   g.beginPath();
   g.roundRect(S.x, S.y, S.w, S.h, 8);
@@ -454,7 +454,7 @@ function drawCard(g, L, kind) {
     g.fillStyle = 'rgba(238,182,104,0.22)';
     g.fill();
   }
-  // 紙花
+  // Confetti
   const conf = ['#d9786b', '#7fae74', '#6f9fc0', '#e7a24f', '#a585bd', '#e6c25a'];
   const n = Math.round((S.w * S.h) / 520);
   for (let i = 0; i < n; i++) {
@@ -492,7 +492,7 @@ function drawCard(g, L, kind) {
     }
     g.restore();
   }
-  // 三個圖示
+  // Three symbols
   for (const ic of icons) {
     g.save();
     g.translate(ic.x, ic.y);
@@ -508,7 +508,7 @@ function drawCard(g, L, kind) {
   g.restore();
 }
 
-// 銀漆：金屬漸層、細刷紋、浮雕圓環、顆粒、邊緣斜角
+// Silver coating: metallic gradient, fine brush lines, embossed rings, grain, beveled edge
 function drawSilver(g, w, h) {
   g.beginPath();
   g.roundRect(0, 0, w, h, 8);
@@ -531,7 +531,7 @@ function drawSilver(g, w, h) {
     g.lineTo(w + 5, y - w * 0.2);
     g.stroke();
   }
-  // 浮雕：交錯排列的小圓環與中心小菱形
+  // Embossing: small rings in a staggered grid, each with a small diamond in the center
   const step = clamp(Math.min(w, h) / 6.5, 18, 30);
   for (let row = 0, y = step / 2; y < h + step; row++, y += step * 0.866) {
     for (let x = (row % 2 ? step / 2 : 0) + step / 4; x < w + step; x += step) {
@@ -570,7 +570,7 @@ function drawSilver(g, w, h) {
   g.stroke();
 }
 
-// 硬幣：黃銅色、外圈、中間一朵五瓣小花浮雕
+// Coin: brass color, outer rim, small embossed five-petal flower in the middle
 function drawCoin(g, r) {
   const face = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
   face.addColorStop(0, '#f1d595');
@@ -609,7 +609,7 @@ function drawCoin(g, r) {
 
 export default {
   id: 'scratch-card',
-  label: '刮刮樂',
+  label: 'Scratch card',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="34" height="28" rx="4"/><path d="M10 30l5-7 4 5 5-7 4 5 4-4" opacity=".55"/><circle cx="37" cy="13" r="7.5"/><circle cx="37" cy="13" r="3" opacity=".45"/></svg>`,
 
   mount(stage, api) {
@@ -618,7 +618,7 @@ export default {
     const bottom = 24 + safeInsets().bottom;
     const kind = ICONS[Math.floor(Math.random() * ICONS.length)];
 
-    /* ---------- 世界尺寸：進場時決定，之後只縮放或轉 90 度 ---------- */
+    /* ---------- World size: set on entry, then only scaled or rotated 90 degrees ---------- */
     const availW = () => v.w - SIDE * 2;
     const availH = () => v.h - TOP - bottom;
     const aw0 = availW();
@@ -656,7 +656,7 @@ export default {
     const S = L.S;
     const isz = Math.min(S.w * 0.28, S.h * 0.66);
     L.icons = [-1, 0, 1].map((i) => ({ x: S.x + S.w / 2 + i * S.w * 0.31, y: S.y + S.h / 2, sz: isz }));
-    const br = clamp(Math.min(S.w, S.h) * 0.085, 12, 24); // 硬幣刮一下的半徑
+    const br = clamp(Math.min(S.w, S.h) * 0.085, 12, 24); // Radius of one coin scrape
 
     let k = 1;
     let rot = false;
@@ -669,7 +669,7 @@ export default {
     };
     const RES = clamp(v.dpr * Math.min(1.3, fitK().k0), 1, 2);
 
-    // 離屏：卡面、銀漆、銀漆的影子（低解析）、落下的銀屑
+    // Offscreen canvases: card face, silver coating, coating shadow (low-res), fallen flakes
     const mk = (w, h, s) => {
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.ceil(w * s));
@@ -698,7 +698,7 @@ export default {
     silG.globalCompositeOperation = 'destination-out';
     shG.globalCompositeOperation = 'destination-out';
 
-    // 覆蓋率網格（只算刮區）
+    // Coverage grid (scratch area only)
     const CS = br * 0.5;
     const GX = Math.ceil(S.w / CS);
     const GY = Math.ceil(S.h / CS);
@@ -738,7 +738,7 @@ export default {
     layout();
     const offResize = v.onResize(layout);
 
-    /* ---------- 聲音 ---------- */
+    /* ---------- Sound ---------- */
     let ac = null;
     let out = null;
     let B = null;
@@ -751,7 +751,7 @@ export default {
       B = buffers(ac);
       rub = rubVoice(ac, out, B);
     };
-    // 極短的雜訊顆粒：銀屑、碎裂
+    // Very short noise grains: flakes, shattering
     const grain = (freq, gain, decay, when = 0, cap = 14) => {
       if (!ac || ac.state !== 'running' || voices >= cap) return;
       voices++;
@@ -776,10 +776,10 @@ export default {
     };
     const powAmp = (lo, hi) => lo * (hi / lo) ** (Math.random() ** 1.6);
 
-    /* ---------- 刮 ---------- */
+    /* ---------- Scratching ---------- */
     const flakes = [];
     let debrisAlpha = 1;
-    let gained = 0; // 這一幀新刮掉的格數
+    let gained = 0; // Cells newly scratched this frame
     let onSilver = 0;
 
     const markClean = (x, y) => {
@@ -852,7 +852,7 @@ export default {
       while (flakes.length > 180) settle(flakes.shift());
     };
 
-    // 一下刮擦：主圓加幾個缺口，偶爾留一點沒刮乾淨的銀屑
+    // One scrape: a main circle plus a few notches, occasionally leaving a few flakes of coating behind
     const scrape = (x, y) => {
       const lx = x - S.x;
       const ly = y - S.y;
@@ -886,8 +886,8 @@ export default {
     };
 
     let pid = null;
-    let last = null; // 世界座標
-    let ptr = null; // 螢幕座標
+    let last = null; // World coordinates
+    let ptr = null; // Screen coordinates
     let lastT = 0;
     let speed = 0;
     let dir = { x: 1, y: 0 };
@@ -917,7 +917,7 @@ export default {
           over++;
           if (g && Math.random() < 0.75) spawnFlakes(x, y, dx * 4, dy * 4, Math.min(2, g));
         } else if (x > 4 && y > 4 && x < W - 4 && y < H - 4 && len > 0.5) {
-          // 刮到印刷面：留下很淡的擦痕
+          // Scraping the printed surface leaves a very faint scuff
           cardG.strokeStyle = 'rgba(255,230,200,0.035)';
           cardG.lineWidth = br * 1.2;
           cardG.lineCap = 'round';
@@ -950,14 +950,14 @@ export default {
         }
       }
       const V = (i, j) => pts[j * (nx + 1) + i];
-      // 這一塊附近還有沒有銀漆
+      // Whether any coating remains near this piece
       const left = (x0, y0, x1, y1) => {
         const i0 = Math.max(0, Math.floor(x0 / CS));
         const i1 = Math.min(GX - 1, Math.floor(x1 / CS));
         const j0 = Math.max(0, Math.floor(y0 / CS));
         const j1 = Math.min(GY - 1, Math.floor(y1 / CS));
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (!clean[j * GX + i]) return true;
-        return Math.random() < 0.18; // 刮過的地方也有零星銀屑
+        return Math.random() < 0.18; // Scratched areas still shed a few stray flakes
       };
       for (let j = 0; j < ny; j++) {
         for (let i = 0; i < nx; i++) {
@@ -999,7 +999,7 @@ export default {
           }
         }
       }
-      // 碎裂聲：一串小顆粒，大小冪律
+      // Shattering sound: a burst of small grains with power-law sizes
       for (let i = 0; i < 34; i++) grain(rand(2200, 6500), powAmp(0.04, 0.5), rand(0.004, 0.014), rand(0, 0.36) ** 1.3, 44);
       api.sfx.swish({ dur: 0.55, gain: 0.32, from: 900, to: 4200 });
       api.haptic([10, 30, 8]);
@@ -1066,7 +1066,7 @@ export default {
     };
     v.canvas.addEventListener('pointerleave', onLeave);
 
-    /* ---------- 繪製 ---------- */
+    /* ---------- Drawing ---------- */
     const drawCoinAt = () => {
       if (!ptr || phase !== 'play') return;
       const d = v.dpr;
@@ -1075,7 +1075,7 @@ export default {
       ctx.save();
       ctx.translate(ptr.x, ptr.y);
       if (pid !== null) {
-        // 斜拿著，下緣貼在刮的位置
+        // Held at an angle, with the lower edge at the scraping point
         const tilt = clamp(dir.x * 0.25, -0.25, 0.25);
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath();
@@ -1090,7 +1090,7 @@ export default {
         ctx.scale(1, 0.5);
         drawCoin(ctx, r);
       } else {
-        // 拿起來懸在上方
+        // Lifted and hovering above the card
         ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.beginPath();
         ctx.ellipse(r * 0.35, r * 0.5, r * 0.95, r * 0.8, 0, 0, TAU);
@@ -1113,7 +1113,7 @@ export default {
       setWorld();
       ctx.drawImage(cardC, -P, -P, W + P * 2, H + P * 2);
 
-      // 圖示亮起
+      // Symbols light up
       if (glow > 0) {
         for (let i = 0; i < 3; i++) {
           const ic = L.icons[i];
@@ -1131,7 +1131,7 @@ export default {
           plate(ctx, ic.sz * 0.5);
           ctx.restore();
           drawIcon(ctx, kind, ic.x, ic.y, ic.sz * pop);
-          // 閃光：四芒小星
+          // Sparkle: small four-pointed star
           if (!reducedMotion && q < 1) {
             for (let s = 0; s < 3; s++) {
               const a = i * 2.1 + s * 2.2;
@@ -1165,7 +1165,7 @@ export default {
       }
       for (const f of flakes) drawFlake(ctx, f);
 
-      // 碎開的銀漆：浮起、旋轉、隨風飄走
+      // Broken coating: lifts, spins and drifts away in the wind
       for (const c of chunks) {
         const q = clamp((t - c.delay) / 0.75, 0, 1);
         if (q >= 1) continue;
@@ -1187,7 +1187,7 @@ export default {
       drawCoinAt();
     };
 
-    /* ---------- 迴圈 ---------- */
+    /* ---------- Loop ---------- */
     const stopLoop = loop((dt) => {
       const held = pid !== null;
       speed *= Math.exp(-dt * (held ? 5 : 14));
@@ -1199,7 +1199,7 @@ export default {
           const lv = held ? Math.sqrt(sp) * (0.25 + 0.75 * onSilver) * 1.1 : 0;
           rub.set(lv, 3000 + 3000 * sp, 0.75 + sp * 0.7);
         }
-        // 銀屑掉落的小 tick：新刮掉越多越密
+        // Small ticks for falling flakes: the more cells scratched this frame, the denser they get
         if (gained) {
           tickAcc += gained * 0.7;
           buzzT -= dt;
@@ -1230,7 +1230,7 @@ export default {
         }
       }
 
-      // 銀屑在桌上滑一下就停住
+      // Flakes slide briefly on the table, then stop
       for (let i = flakes.length - 1; i >= 0; i--) {
         const f = flakes[i];
         const damp = Math.exp(-dt * 7);

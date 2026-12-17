@@ -1,6 +1,6 @@
 import { makeCanvas, loop, onPointer, clamp, lerp, rand, reducedMotion } from '../kit.js';
 
-// 高壓清洗：按住拖曳噴水，把整片地面的污垢洗掉。乾淨度到九成六就收尾。
+// Pressure washing: press and drag to spray water and wash the dirt off the whole floor. The game wraps up once it is 96% clean.
 
 const TOP = 76;
 const SIDE = 16;
@@ -9,7 +9,7 @@ const MAX_H = 900;
 const GOAL = 0.96;
 const TAU = Math.PI * 2;
 
-// 可重現的亂數：轉向重畫地面時圖案不變
+// Reproducible random numbers: the pattern stays the same when the floor is redrawn on rotation
 function seeded(a) {
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -19,7 +19,7 @@ function seeded(a) {
   };
 }
 
-// 平滑的值雜訊，cell 越大越粗
+// Smooth value noise; a larger cell gives a coarser result
 function valueNoise(rng, w, h, cell) {
   const gw = Math.ceil(w / cell) + 2;
   const gh = Math.ceil(h / cell) + 2;
@@ -60,7 +60,7 @@ function sprite(size, stops) {
   return c;
 }
 
-/* ---------- 三種地面（世界座標） ---------- */
+/* ---------- Three floor types (world coordinates) ---------- */
 
 function bevel(g, x, y, w, h, r, light, dark) {
   const s = g.createLinearGradient(x, y, x + w, y + h);
@@ -74,7 +74,7 @@ function bevel(g, x, y, w, h, r, light, dark) {
   g.stroke();
 }
 
-// 磚紅色方磚
+// Terracotta square tiles
 function terracotta(g, W, H, rng) {
   const T = clamp(Math.min(W, H) / 4.6, 58, 92);
   const gap = 4;
@@ -96,7 +96,7 @@ function terracotta(g, W, H, rng) {
       g.beginPath();
       g.roundRect(tx, ty, s, s, 3);
       g.fill();
-      // 陶土的深淺斑
+      // Light and dark patches in the clay
       for (let i = 0; i < 26; i++) {
         g.fillStyle = rng() < 0.5 ? 'rgba(100,36,20,0.16)' : 'rgba(240,170,130,0.12)';
         g.beginPath();
@@ -108,7 +108,7 @@ function terracotta(g, W, H, rng) {
   }
 }
 
-// 木棧板：木板沿長邊鋪
+// Wooden deck: boards run along the long side
 function decking(g, W, H, rng) {
   const along = W >= H;
   const L = along ? W : H;
@@ -141,7 +141,7 @@ function decking(g, W, H, rng) {
       g.fill();
       g.save();
       g.clip();
-      // 木紋
+      // Wood grain
       for (let i = 0; i < 9; i++) {
         const yy = y + rng() * h;
         const amp = 0.6 + rng() * 1.6;
@@ -169,7 +169,7 @@ function decking(g, W, H, rng) {
       }
       g.restore();
       bevel(g, x + 1.5, y, len - 3, h, 2.5, 'rgba(255,225,180,0.22)', 'rgba(20,10,4,0.45)');
-      // 螺絲
+      // Screws
       for (const sx of [x + 11, x + len - 11]) {
         for (const sy of [y + h * 0.28, y + h * 0.72]) {
           g.fillStyle = 'rgba(40,30,24,0.8)';
@@ -188,7 +188,7 @@ function decking(g, W, H, rng) {
   g.restore();
 }
 
-// 有花紋的石磚（花磚）
+// Patterned stone tiles (encaustic tiles)
 function patterned(g, W, H, rng) {
   const T = clamp(Math.min(W, H) / 3.8, 72, 112);
   const gap = 3;
@@ -213,7 +213,7 @@ function patterned(g, W, H, rng) {
       g.clip();
       g.fillStyle = rgb(cream, l);
       g.fillRect(tx, ty, s, s);
-      // 角落的四分之一圓，拼起來成整圓
+      // Quarter circles at the corners that join into full circles
       for (const [px, py] of [[tx, ty], [tx + s, ty], [tx, ty + s], [tx + s, ty + s]]) {
         g.fillStyle = rgb(slate, l);
         g.beginPath();
@@ -228,7 +228,7 @@ function patterned(g, W, H, rng) {
         g.arc(px, py, s * 0.09, 0, TAU);
         g.fill();
       }
-      // 菱形細線
+      // Thin diamond lines
       g.strokeStyle = rgb(slate, l, 0.75);
       g.lineWidth = Math.max(1.2, s * 0.022);
       g.beginPath();
@@ -238,7 +238,7 @@ function patterned(g, W, H, rng) {
       g.lineTo(tx + s * 0.12, cy);
       g.closePath();
       g.stroke();
-      // 中間的四瓣花
+      // Four-petal flower in the middle
       g.fillStyle = rgb(accent, l);
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2 + Math.PI / 4;
@@ -250,7 +250,7 @@ function patterned(g, W, H, rng) {
       g.beginPath();
       g.arc(cx, cy, s * 0.045, 0, TAU);
       g.fill();
-      // 石材的細斑
+      // Fine speckles in the stone
       for (let i = 0; i < 14; i++) {
         g.fillStyle = rng() < 0.5 ? 'rgba(60,50,40,0.12)' : 'rgba(255,250,235,0.12)';
         g.beginPath();
@@ -265,7 +265,7 @@ function patterned(g, W, H, rng) {
 
 const GROUNDS = [terracotta, decking, patterned];
 
-// 矩形減掉圓角矩形：用來把四個角挖空
+// Rectangle minus a rounded rectangle: used to cut out the four corners
 function corners(w, h, r) {
   const p = new Path2D();
   p.rect(-1, -1, w + 2, h + 2);
@@ -273,7 +273,7 @@ function corners(w, h, r) {
   return p;
 }
 
-// 讀底部安全區
+// Reads the bottom safe area
 function safeBottom(stage) {
   const probe = document.createElement('div');
   probe.style.position = 'absolute';
@@ -296,7 +296,7 @@ const layer = (tag, parent) => {
 
 export default {
   id: 'pressure-wash',
-  label: '高壓清洗',
+  label: 'Pressure washing',
   icon: `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l16 16"/><path d="M8 19l6-6"/><path d="M22 24l-6 14M22 24l3 15M22 24l13 11" opacity=".55"/><path d="M6 43h10" opacity=".4" stroke-dasharray="2 4"/><path d="M21 43h21"/></svg>`,
 
   mount(stage, api) {
@@ -304,7 +304,7 @@ export default {
     const drawGround = GROUNDS[Math.floor(Math.random() * GROUNDS.length)];
     const bottom = 24 + safeBottom(stage);
 
-    // 地面容器：底圖、濕痕、反光、污垢、暗角、收尾的光
+    // Floor container: base image, wet marks, sheen, dirt, vignette, and the finishing light
     const box = document.createElement('div');
     box.style.position = 'absolute';
     box.style.borderRadius = '16px';
@@ -325,23 +325,23 @@ export default {
     band.style.opacity = '0';
     band.style.background = 'linear-gradient(90deg, rgba(255,246,226,0), rgba(255,246,226,.42), rgba(255,246,226,0))';
 
-    const v = makeCanvas(stage); // 最上層：水柱與水花，也負責接收指標
+    const v = makeCanvas(stage); // Top layer: water jet and spray; also receives pointer input
     const { ctx } = v;
 
-    // 世界尺寸依進場時的畫面決定，之後只縮放或轉 90 度
+    // World size is set from the screen on entry; after that it is only scaled or rotated 90 degrees
     const availW = () => v.w - SIDE * 2;
     const availH = () => v.h - TOP - bottom;
     const W = Math.round(clamp(availW(), 200, MAX_W));
     const H = Math.round(clamp(availH(), 200, MAX_H));
     const R = clamp(Math.sqrt(W * H) * 0.06, 22, 54);
 
-    // 污垢層：解析度最多約 30 萬像素
+    // Dirt layer: resolution capped at about 300,000 pixels
     const ds = Math.min(1, Math.sqrt(300000 / (W * H)));
     dirt.width = Math.round(W * ds);
     dirt.height = Math.round(H * ds);
     const dctx = dirt.getContext('2d');
 
-    // 濕痕與反光：四分之一解析度，放大後自然柔和
+    // Wet marks and sheen: quarter resolution, which looks naturally soft when scaled up
     const ws = 0.25;
     wet.width = sheen.width = Math.ceil(W * ws);
     wet.height = sheen.height = Math.ceil(H * ws);
@@ -349,7 +349,7 @@ export default {
     const sctx = sheen.getContext('2d');
     wet.style.opacity = '0.9';
     sheen.style.opacity = '0.75';
-    // 濕地面上的燈光倒影：左上一團柔光加一道斜向反光
+    // Lamp reflection on the wet floor: a soft glow at the top left plus a diagonal streak
     const sw = sheen.width;
     const sh = sheen.height;
     const lamp = sctx.createRadialGradient(sw * 0.3, sh * 0.26, 0, sw * 0.3, sh * 0.26, Math.max(sw, sh) * 0.55);
@@ -364,7 +364,7 @@ export default {
     const mistSprite = sprite(64, [[0, 'rgba(228,238,242,0.9)'], [0.5, 'rgba(228,238,242,0.35)'], [1, 'rgba(228,238,242,0)']]);
     const glowSprite = sprite(64, [[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(225,240,248,0.7)'], [1, 'rgba(200,225,240,0)']]);
 
-    // 產生污垢：褐灰底、斑駁、青苔、邊緣較厚
+    // Generate the dirt: brownish-gray base, mottling, moss, thicker near the edges
     {
       const rng = seeded(seed ^ 0x5bd1e995);
       const w = dirt.width;
@@ -402,7 +402,7 @@ export default {
         }
       }
       dctx.putImageData(img, 0, 0);
-      // 地衣小點與乾掉的水漬
+      // Small lichen dots and dried water stains
       for (let c = 0; c < (w * h) / 14000; c++) {
         const cx = rng() * w;
         const cy = rng() * h;
@@ -429,7 +429,7 @@ export default {
       dctx.fill(corners(dirt.width, dirt.height, 16 * ds), 'evenodd');
     }
 
-    // 清潔度網格
+    // Cleanliness grid
     const CS = R * 0.5;
     const GX = Math.ceil(W / CS);
     const GY = Math.ceil(H / CS);
@@ -442,7 +442,7 @@ export default {
     let cy = 0;
     let removeHint = null;
     let touched = false;
-    let drawn = null; // 上一幀水花畫到的範圍，下一幀只清這塊
+    let drawn = null; // Area the spray covered in the last frame; the next frame clears only this area
 
     const renderGround = () => {
       const dpr = v.dpr;
@@ -489,7 +489,7 @@ export default {
       return rot ? { x: W / 2 + dy, y: H / 2 - dx } : { x: W / 2 + dx, y: H / 2 + dy };
     };
 
-    // 一個噴點：擦掉污垢、留下濕痕、更新網格。回傳新洗乾淨的格數
+    // One spray point: erase dirt, leave a wet mark, update the grid. Returns the number of newly cleaned cells
     const stamp = (x, y) => {
       dctx.beginPath();
       dctx.arc(x * ds, y * ds, R * ds * rand(0.93, 1), 0, TAU);
@@ -525,10 +525,10 @@ export default {
       return gained;
     };
 
-    /* ---------- 互動 ---------- */
+    /* ---------- Interaction ---------- */
     let pid = null;
-    let last = null; // 世界座標
-    let spot = { x: 0, y: 0 }; // 螢幕座標
+    let last = null; // World coordinates
+    let spot = { x: 0, y: 0 }; // Screen coordinates
     let lastT = 0;
     let speed = 0;
     let hiss = null;
@@ -544,7 +544,7 @@ export default {
 
     const finish = () => {
       finished = true;
-      box.style.overflow = 'hidden'; // 收尾的光只在地面上掃過
+      box.style.overflow = 'hidden'; // The finishing light sweeps only over the floor
       dirt.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
       if (!reducedMotion) {
         band.animate(
@@ -606,7 +606,7 @@ export default {
         const s = rand(140, 460) * scale;
         drops.push({ x: spot.x + rand(-4, 4), y: spot.y + rand(-4, 4), vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: rand(0.16, 0.36), w: rand(1.2, 2.4), mud: false });
       }
-      // 洗到髒的地方噴出泥水
+      // Spraying a dirty spot kicks up muddy water
       const m = Math.min(10, dirtyHits);
       for (let i = 0; i < m; i++) {
         const a = rand(0, TAU);
@@ -626,7 +626,7 @@ export default {
       if (!held) speed *= Math.exp(-dt * 10);
       else speed *= Math.exp(-dt * 3);
 
-      // 聲音與手感
+      // Sound and haptics
       hiss?.set(held ? clamp(0.42 + speed / 1700, 0, 1) * 0.85 : 0, 1900 + clamp(speed, 0, 1500) * 0.7);
       crunchT -= dt;
       buzzT -= dt;
@@ -644,7 +644,7 @@ export default {
       if (held) emit(dt);
       dirtyHits = 0;
 
-      // 濕痕慢慢乾
+      // Wet marks dry slowly
       wetAge += dt;
       if (wetAge < 9) {
         fadeAcc += dt;
@@ -669,7 +669,7 @@ export default {
         sctx.drawImage(wet, 0, 0);
       }
 
-      // 水花
+      // Spray
       const busy = held || drops.length || mists.length;
       if (!busy && !painted) return;
       if (drawn) ctx.clearRect(drawn.x0, drawn.y0, drawn.x1 - drawn.x0, drawn.y1 - drawn.y0);
@@ -685,7 +685,7 @@ export default {
         x1 = Math.max(x1, x + r);
         y1 = Math.max(y1, y + r);
       };
-      // 水花只畫在地面上
+      // Spray is drawn only on the floor
       const pw = (rot ? H : W) * k;
       const ph = (rot ? W : H) * k;
       ctx.save();
@@ -706,7 +706,7 @@ export default {
         const r = R * k;
         const jx = spot.x + (reducedMotion ? 0 : rand(-1, 1));
         const jy = spot.y + (reducedMotion ? 0 : rand(-1, 1));
-        // 水柱：從手的方向斜斜打進地面
+        // Water jet: hits the floor at an angle, coming from the direction of the hand
         const tx = jx + r * 1.1;
         const ty = jy + r * 3.2;
         const jet = ctx.createLinearGradient(jx, jy, tx, ty);
@@ -725,7 +725,7 @@ export default {
         ctx.drawImage(glowSprite, jx - r * 1.6, jy - r * 1.6, r * 3.2, r * 3.2);
         grow(jx, jy, r * 1.6);
         grow(tx, ty, r * 0.2);
-        // 衝擊點的白色泡沫
+        // White foam at the impact point
         ctx.fillStyle = '#f2f7f8';
         for (let i = 0; i < 9; i++) {
           const a = rand(0, TAU);
